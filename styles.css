@@ -71,7 +71,7 @@ label { display: block; font-size: 14px; color: var(--suave); margin: 12px 0 4px
   /* verde con franjas de cancha */
   background: var(--azul) repeating-linear-gradient(90deg, rgba(255,255,255,.055) 0 34px, transparent 34px 68px);
   color: #fff;
-  padding: calc(env(safe-area-inset-top) + 18px) 16px 12px; /* bien separado de la hora del iPhone */
+  padding: calc(env(safe-area-inset-top) + 14px) 16px 12px; /* la barra de la hora del iPhone es opaca: la app empieza debajo */
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   border-bottom: 3px solid var(--oro);
 }
@@ -294,7 +294,46 @@ main {
   opacity: 0; pointer-events: none; transition: all .2s; max-width: 90vw; text-align: center;
 }
 .aviso.visible { opacity: 1; transform: translate(-50%, 0); }
+.aviso.con-accion { display: flex; align-items: center; gap: 14px; pointer-events: auto; text-align: left; padding: 8px 8px 8px 16px; width: max-content; }
+.aviso .deshacer { background: var(--oro); color: #1f2937; font-weight: 700; padding: 8px 12px; border-radius: 9px; flex: none; }
 
 /* ---------- Menú de opciones (hoja de acción) ---------- */
 .opciones button { display: block; width: 100%; text-align: left; background: #fff; padding: 14px; border-radius: 12px; margin-bottom: 8px; font-size: 16px; font-weight: 600; }
 .opciones button small { display: block; font-weight: 400; color: var(--suave); font-size: 13px; margin-top: 2px; }
+
+
+/* ---------- Tablero «Hoy» ---------- */
+.fecha-hoy { font-size: 14px; font-weight: 700; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; margin: 2px 2px 10px; }
+.proxima { background: #fff; border-radius: var(--radio); padding: 14px; margin-bottom: 12px; border-left: 5px solid var(--azul); box-shadow: 0 1px 3px rgba(0,0,0,.07); }
+.proxima .etq { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--azul); }
+.proxima .cuando { font-size: 30px; font-weight: 800; line-height: 1.15; }
+.proxima .quien { font-size: 17px; font-weight: 700; margin-top: 2px; overflow-wrap: anywhere; }
+.proxima .quien span { font-weight: 500; color: var(--suave); }
+.proxima .que { color: var(--suave); font-size: 14px; margin-top: 4px; overflow-wrap: anywhere; }
+.cobrar { color: #b45309; font-weight: 700; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.tile { background: #fff; border-radius: var(--radio); padding: 12px 14px; text-align: left; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.tile .n { font-size: 24px; font-weight: 800; color: var(--texto); line-height: 1.1; }
+.tile .l { font-size: 13px; color: var(--suave); }
+.tile:active, .rapidos button:active { transform: scale(.97); }
+.rapidos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.rapidos button { background: var(--azul-claro); color: var(--azul); border-radius: 14px; padding: 10px 2px 8px; font-size: 11.5px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 4px; line-height: 1.15; }
+.rapidos button span { font-size: 22px; }
+.ventas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ventas .val { font-size: 22px; font-weight: 800; }
+.ventas .lbl { font-size: 13px; color: var(--suave); }
+.barra { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+.barra .nom { width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barra .pista { flex: 1; height: 10px; background: #eef2ee; border-radius: 6px; overflow: hidden; }
+.barra .pista span { display: block; height: 100%; background: var(--azul); border-radius: 6px; }
+.barra .cant { width: 28px; text-align: right; font-weight: 700; }
+.mascota.chica { width: 72px; height: 72px; }
+.ico-btn { min-width: 40px; }
+
+/* ---------- Mensajes, pegar pedido, ruta, clientes ---------- */
+.msg-texto { margin-top: 10px; font-size: 15px; line-height: 1.4; }
+.sugerencias button { display: block; width: 100%; text-align: left; background: var(--azul-claro); border-radius: 10px; padding: 8px 12px; margin-top: 6px; }
+.sugerencias button small { display: block; color: var(--suave); font-size: 13px; }
+.parada { display: flex; align-items: center; gap: 8px; background: #fff; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.parada .btn.primario.chico { min-width: 44px; font-size: 18px; }
+.contador button.mas5 { width: auto; padding: 0 10px; border-radius: 21px; font-size: 15px; }

@@ -80,12 +80,31 @@
   }
   function nombreEstado(id) { const e = ESTADOS.find((x) => x.id === id); return e ? e.nombre : id; }
 
-  function aviso(msg) {
+  /* Mensaje flotante. Con «deshacer», muestra un botón «Deshacer» durante 6 segundos. */
+  function aviso(msg, deshacer) {
     const a = $('#aviso');
-    a.textContent = msg;
+    a.innerHTML = `<span>${h(msg)}</span>` + (deshacer ? '<button type="button" class="deshacer">Deshacer</button>' : '');
+    a.classList.toggle('con-accion', !!deshacer);
+    if (deshacer) a.querySelector('.deshacer').onclick = () => { a.classList.remove('visible'); deshacer(); };
     a.classList.add('visible');
     clearTimeout(aviso.t);
-    aviso.t = setTimeout(() => a.classList.remove('visible'), 2600);
+    aviso.t = setTimeout(() => a.classList.remove('visible'), deshacer ? 6000 : 2600);
+  }
+
+  /* Ejecuta un cambio rápido y ofrece «Deshacer» (vuelve exactamente al estado anterior). */
+  function conDeshacer(msg, accion) {
+    const antes = JSON.stringify(D);
+    accion();
+    guardar();
+    if (hojaActual && !hojaActual.confirmarCierre) refrescarHoja();
+    render();
+    aviso(msg, () => {
+      D = normalizar(JSON.parse(antes));
+      guardar();
+      if (hojaActual && !hojaActual.confirmarCierre) refrescarHoja();
+      render();
+      aviso('Cambio deshecho');
+    });
   }
 
   // =====================================================================
@@ -122,7 +141,15 @@
   }
 
   let D = cargar();
-  const ui = { tab: 'agenda', semana: lunesDe(hoyISO()), diaSel: hoyISO(), filtro: 'activos', busqueda: '', propSel: new Set(), horDias: new Set() };
+  const ui = {
+    tab: 'hoy', semana: lunesDe(hoyISO()), diaSel: hoyISO(), filtro: 'activos', busqueda: '',
+    propSel: new Set(), horDias: new Set(),
+    msg: null,            // hoja de mensaje: { id, tipo, texto }
+    rutaDia: hoyISO(),    // día mostrado en «Ruta del día»
+    ronda: null,          // recordatorios uno por uno: { ids, i }
+    recibir: {},          // cantidades de la recepción de mercadería
+    buscaCliente: ''
+  };
 
   const pin = (id) => D.pines.find((x) => x.id === id);
   const cat = (id) => D.categorias.find((x) => x.id === id);
@@ -283,6 +310,183 @@
     return '• ' + fechaLarga(x.fecha) + ', de ' + x.desde + ' a ' + x.hasta + (l ? ' en ' + l.nombre : '');
   }
 
+  /* Copia un texto para pegarlo en Messenger (Marketplace) u otra app. */
+  async function copiarTexto(texto) {
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch (e) {
+      const t = document.createElement('textarea');
+      t.value = texto;
+      t.setAttribute('readonly', '');
+      t.style.cssText = 'position:absolute;left:-9999px;top:0';
+      document.body.appendChild(t);
+      t.select();
+      t.setSelectionRange(0, texto.length);
+      try { document.execCommand('copy'); } catch (e2) { /* nada */ }
+      t.remove();
+    }
+    aviso('Texto copiado ✓ Pégalo en Messenger o WhatsApp');
+  }
+
+  // =====================================================================
+  // Acciones rápidas
+  // =====================================================================
+  /* «Entregado y cobrado» en un solo toque, con posibilidad de deshacer. */
+  function entregarRapido(id) {
+    const p = pedido(id);
+    if (!p) return;
+    const yaPagado = p.pagado;
+    conDeshacer(p.cliente + (yaPagado ? ': entregado ✓' : ': entregado y cobrado ✓'), () => {
+      if (!p.pagado) { p.pagado = true; p.pagadoEn = hoyISO(); }
+      cambiarEstado(p, 'entregado');
+    });
+  }
+
+  /* Entregas pendientes de un día, ordenadas por hora. */
+  function entregasDelDia(fecha) {
+    return D.pedidos.filter((p) => p.fecha === fecha && activo(p)).sort((a, b) => (a.hora || '99').localeCompare(b.hora || '99'));
+  }
+
+  /* Próxima entrega pendiente (hoy o después). */
+  function proximaEntrega() {
+    const hoy = hoyISO();
+    const ps = D.pedidos.filter((p) => activo(p) && p.fecha && p.fecha >= hoy)
+      .sort((a, b) => (a.fecha + (a.hora || '99')).localeCompare(b.fecha + (b.hora || '99')));
+    return ps[0] || null;
+  }
+
+  /* Número en el ícono de la app: entregas pendientes de hoy. */
+  function actualizarInsignia() {
+    if (!('setAppBadge' in navigator)) return;
+    const n = entregasDelDia(hoyISO()).length;
+    (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  }
+
+  // =====================================================================
+  // Clientes (se arman solos a partir de los pedidos)
+  // =====================================================================
+  function clientes() {
+    const mapa = new Map();
+    const ordenados = D.pedidos.slice().sort((a, b) => ((a.fecha || '') + (a.creado || '')).localeCompare((b.fecha || '') + (b.creado || '')));
+    for (const p of ordenados) {
+      const k = sinAcentos(p.cliente);
+      if (!k) continue;
+      if (!mapa.has(k)) mapa.set(k, { clave: k, nombre: p.cliente.trim(), telefono: '', lugarId: '', pedidos: [], total: 0, ultima: '' });
+      const c = mapa.get(k);
+      c.nombre = p.cliente.trim();
+      if (p.telefono) c.telefono = p.telefono;
+      if (p.lugarId) c.lugarId = p.lugarId;
+      c.pedidos.push(p);
+      if (p.estado !== 'cancelado') c.total += totalPedido(p);
+      if ((p.fecha || '') > c.ultima) c.ultima = p.fecha || '';
+    }
+    return Array.from(mapa.values()).sort((a, b) => (b.ultima || '').localeCompare(a.ultima || '') || a.nombre.localeCompare(b.nombre));
+  }
+  function buscarClientes(texto, max) {
+    const q = sinAcentos(texto);
+    if (!q) return [];
+    const qd = String(texto).replace(/\D/g, '');
+    return clientes().filter((c) => c.clave.includes(q) || (qd.length >= 3 && c.telefono.replace(/\D/g, '').includes(qd))).slice(0, max || 50);
+  }
+
+  // =====================================================================
+  // Lectura de un mensaje del cliente (Marketplace / WhatsApp) → pedido
+  // =====================================================================
+  const NUMEROS = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12 };
+  const PALABRAS_VACIAS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'y', 'jr', 'pin', 'pins', 'pines']);
+  const DIAS_SIN = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+
+  function leerCantidad(tok) {
+    if (tok === undefined) return null;
+    if (NUMEROS[tok]) return NUMEROS[tok];
+    const m = tok.match(/^x?(\d{1,2})x?$/);
+    if (m && Number(m[1]) > 0 && Number(m[1]) <= 50) return Number(m[1]);
+    return null;
+  }
+
+  function interpretarMensaje(texto) {
+    const res = { items: {}, telefono: '', lugarId: '', fecha: '', hora: '', nombre: '', detalles: [] };
+    const plano = sinAcentos(texto);
+    const toks = plano.replace(/[^a-z0-9ñ:+]+/g, ' ').split(' ').filter(Boolean);
+    const usados = new Set();
+    const menciones = {}; // pin → cantidades leídas (null = sin cantidad)
+
+    // Pines: por nombre completo o por una palabra significativa del nombre (ej. «Ronaldo»)
+    for (const pn of pinesVisibles()) {
+      const palabrasNombre = sinAcentos(pn.nombre).replace(/[^a-z0-9ñ]+/g, ' ').split(' ').filter(Boolean);
+      const variantes = [palabrasNombre].concat(palabrasNombre.filter((w) => w.length >= 4 && !PALABRAS_VACIAS.has(w)).map((w) => [w]));
+      for (const v of variantes) {
+        for (let i = 0; i + v.length <= toks.length; i++) {
+          let coincide = true;
+          for (let j = 0; j < v.length; j++) {
+            const t = toks[i + j], w = v[j];
+            if (!(t === w || t === w + 's' || t === w + 'es')) { coincide = false; break; }
+          }
+          if (!coincide || usados.has(i)) continue;
+          for (let j = 0; j < v.length; j++) usados.add(i + j);
+          const fin = i + v.length;
+          let q = leerCantidad(toks[i - 1]);
+          if (q === null && ['x', 'de'].includes(toks[i - 1])) q = leerCantidad(toks[i - 2]);
+          if (q === null) q = leerCantidad(toks[fin]);
+          if (q === null && toks[fin] === 'x') q = leerCantidad(toks[fin + 1]);
+          (menciones[pn.id] = menciones[pn.id] || []).push(q);
+        }
+      }
+    }
+
+    // Si el pin se nombra varias veces («¿tienes Messi? … quiero 2 Messi»), cuentan solo las cantidades dichas
+    for (const [id, qs] of Object.entries(menciones)) {
+      const dichas = qs.filter((q) => q !== null);
+      res.items[id] = dichas.length ? dichas.reduce((a, b) => a + b, 0) : 1;
+    }
+
+    // Teléfono boliviano (8 cifras que empiezan por 6 o 7, con o sin +591)
+    const tel = texto.match(/(\+?591[\s-]?)?([67]\d{3}[\s-]?\d{4})/);
+    if (tel) res.telefono = '+591 ' + tel[2].replace(/\D/g, '');
+
+    // Lugar conocido
+    for (const l of D.lugares) {
+      const n = sinAcentos(l.nombre);
+      const clave = n.replace(/\(.*\)/, '').trim();
+      if (plano.includes(clave) || clave.split(' ').some((w) => w.length >= 6 && toks.includes(w))) { res.lugarId = l.id; break; }
+    }
+
+    // Día
+    const hoy = hoyISO();
+    if (/pasado manana/.test(plano)) res.fecha = sumarDias(hoy, 2);
+    else if (/\bhoy\b/.test(plano)) res.fecha = hoy;
+    else if ((plano.match(/\bmanana\b/g) || []).length > (plano.match(/\bla manana\b/g) || []).length) res.fecha = sumarDias(hoy, 1); // «mañana», pero no «en la mañana»
+    else {
+      const d = DIAS_SIN.findIndex((x) => new RegExp('\\b' + x + '\\b').test(plano));
+      if (d >= 0) { const hoyD = aFecha(hoy).getDay(); res.fecha = sumarDias(hoy, (d - hoyD + 7) % 7); }
+    }
+
+    // Hora: «16:30», «4pm», «a las 4», «a las 4 y media»
+    let hh = null, mm = 0;
+    let m = plano.match(/\b(\d{1,2})[:h](\d{2})\b/);
+    if (m) { hh = Number(m[1]); mm = Number(m[2]); }
+    else if ((m = plano.match(/\b(\d{1,2})\s*(am|pm)\b/))) { hh = Number(m[1]) % 12 + (m[2] === 'pm' ? 12 : 0); }
+    else if ((m = plano.match(/a las (\d{1,2})( y media)?/))) {
+      hh = Number(m[1]); mm = m[2] ? 30 : 0;
+      if (hh >= 1 && hh <= 8 && !/de la manana/.test(plano)) hh += 12; // «a las 4» = 16:00
+    }
+    if (hh !== null && hh < 24 && mm < 60) res.hora = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+
+    // Nombre: «soy Ana», «me llamo Ana»
+    m = texto.match(/(?:soy|me llamo|mi nombre es)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ]+)/i);
+    if (m && !['de', 'la', 'el'].includes(m[1].toLowerCase())) res.nombre = cap(m[1].toLowerCase());
+
+    // Resumen legible
+    const pinesTxt = Object.entries(res.items).map(([id, q]) => q + ' × ' + pin(id).nombre).join(', ');
+    if (pinesTxt) res.detalles.push(pinesTxt);
+    if (res.nombre) res.detalles.push('cliente: ' + res.nombre);
+    if (res.telefono) res.detalles.push('tel. ' + res.telefono);
+    if (res.lugarId) res.detalles.push(lugar(res.lugarId).nombre);
+    if (res.fecha) res.detalles.push(fechaCorta(res.fecha));
+    if (res.hora) res.detalles.push(res.hora);
+    return res;
+  }
+
   // =====================================================================
   // Hoja deslizante (formularios)
   // =====================================================================
@@ -346,9 +550,107 @@
         ${precio}
         <button class="pago ${p.pagado ? 'si' : 'no'}" data-accion="toggle-pago" data-id="${p.id}">${p.pagado ? '✓ Pagado' : 'No pagado'}</button>
         <span class="crece"></span>
-        <button class="btn wa chico" data-accion="menu-wa" data-id="${p.id}">WhatsApp</button>
+        <button class="btn chico ico-btn" data-accion="menu-wa" data-id="${p.id}" aria-label="Mensaje al cliente">💬</button>
+        ${activo(p) ? `<button class="btn primario chico" data-accion="entregar" data-id="${p.id}">✓ Entregar</button>` : ''}
       </div>
     </div>`;
+  }
+
+  // =====================================================================
+  // Vista: Hoy (tablero)
+  // =====================================================================
+  function vistaHoy() {
+    const hoy = hoyISO();
+    const ahora = new Date();
+    let html = '';
+
+    if (!D.pedidos.length && !D.ajustes.importadoExcel) {
+      html += `<div class="carta bienvenida">${SVG_PERRO}<h2>¡Bienvenida a Pin up!</h2>
+        <p>Puedes recuperar tus pedidos de tu Excel: elige el archivo (desde Archivos, iCloud o WhatsApp). Se lee aquí mismo, en tu teléfono.</p>
+        <button class="btn primario ancho" data-accion="importar-excel">📥 Importar mi Excel de pedidos</button></div>`;
+    }
+
+    html += `<div class="fecha-hoy">${fechaLarga(hoy)}</div>`;
+
+    // Próxima entrega
+    const px = proximaEntrega();
+    if (px) {
+      const l = lugar(px.lugarId);
+      const esHoy = px.fecha === hoy;
+      const atrasada = esHoy && px.hora && px.hora < String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
+      html += `<div class="proxima">
+        <div class="etq">${atrasada ? '⏰ Entrega pendiente' : 'Próxima entrega'}</div>
+        <div class="fila entre"><div class="cuando">${esHoy ? '' : h(fechaCorta(px.fecha)) + ' · '}${h(px.hora || 'sin hora')}</div>
+          <div class="${px.pagado ? 'verde' : 'cobrar'}">${px.pagado ? '✓ Pagado' : 'Cobrar ' + dinero(totalPedido(px))}</div></div>
+        <div class="quien" data-accion="editar" data-id="${px.id}">${h(px.cliente)} · <span>${h(l ? l.nombre : 'lugar por definir')}</span></div>
+        <div class="que">📌 ${h(listaPines(px, ', ', ''))}</div>
+        <div class="grupo-btn">
+          <button class="btn" data-accion="mensaje" data-id="${px.id}" data-valor="${esHoy ? 'recordatorio' : 'confirmacion'}">💬 ${esHoy ? 'Recordar' : 'Confirmar'}</button>
+          <button class="btn primario" data-accion="entregar" data-id="${px.id}">✓ ${px.pagado ? 'Entregado' : 'Entregado y cobrado'}</button>
+        </div>
+      </div>`;
+    } else if (D.pedidos.length) {
+      html += vacio(SVG_PERRO.replace('class="mascota"', 'class="mascota chica"'), 'No hay entregas pendientes. ¡Buen trabajo!');
+    }
+
+    // 4 cifras que se pueden tocar
+    const deHoy = entregasDelDia(hoy);
+    const porCobrar = D.pedidos.filter((p) => !p.pagado && p.estado !== 'cancelado').reduce((s, p) => s + totalPedido(p), 0);
+    const porCoordinar = D.pedidos.filter((p) => activo(p) && (!p.fecha || !p.hora || p.estado === 'coordinar' || p.estado === 'faltahora')).length;
+    const stockBajo = pinesVisibles().filter((pn) => disponible(pn.id) <= 1).length;
+    html += `<div class="tiles">
+      <button class="tile" data-accion="ver-ruta"><span class="n">${deHoy.length}</span><span class="l">Entregas hoy</span></button>
+      <button class="tile" data-accion="ir-filtro" data-id="nopagados"><span class="n ${porCobrar ? 'rojo' : ''}">${dinero(porCobrar)}</span><span class="l">Por cobrar</span></button>
+      <button class="tile" data-accion="ir-filtro" data-id="coordinar"><span class="n ${porCoordinar ? 'naranja' : ''}">${porCoordinar}</span><span class="l">Por coordinar</span></button>
+      <button class="tile" data-accion="abrir-catalogo"><span class="n ${stockBajo ? 'rojo' : ''}">${stockBajo}</span><span class="l">Stock bajo</span></button>
+    </div>`;
+
+    // Accesos rápidos
+    html += `<div class="rapidos">
+      <button data-accion="pegar-pedido"><span>📋</span>Pegar pedido</button>
+      <button data-accion="ver-ruta"><span>🛵</span>Ruta del día</button>
+      <button data-accion="abrir-recibir"><span>📦</span>Llegó mercadería</button>
+      <button data-accion="abrir-clientes"><span>👥</span>Clientes</button>
+    </div>`;
+
+    html += alertasGenerales();
+
+    // Ventas
+    const lunes = lunesDe(hoy), domingo = sumarDias(lunes, 6), mes = hoy.slice(0, 7);
+    const vendidos = D.pedidos.filter((p) => p.estado === 'entregado' && p.fecha);
+    const suma = (ps) => ({ bs: ps.reduce((s, p) => s + totalPedido(p), 0), n: ps.reduce((s, p) => s + calcular(p).cantidad, 0) });
+    const semana = suma(vendidos.filter((p) => p.fecha >= lunes && p.fecha <= domingo));
+    const delMes = suma(vendidos.filter((p) => p.fecha.slice(0, 7) === mes));
+    html += `<div class="carta"><h2>💰 Ventas</h2><div class="ventas">
+      <div><div class="val">${dinero(semana.bs)}</div><div class="lbl">Esta semana · ${semana.n} pines</div></div>
+      <div><div class="val">${dinero(delMes.bs)}</div><div class="lbl">${cap(MESES[aFecha(hoy).getMonth()])} · ${delMes.n} pines</div></div>
+    </div>`;
+    const top = {};
+    vendidos.filter((p) => p.fecha.slice(0, 7) === mes).forEach((p) => Object.entries(p.items).forEach(([id, q]) => { top[id] = (top[id] || 0) + q; }));
+    const lista = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (lista.length) {
+      const max = lista[0][1];
+      html += '<h3>Más vendidos del mes</h3>' + lista.map(([id, q]) => `<div class="barra"><span class="nom">${h((pin(id) || {}).nombre || '¿?')}</span>
+        <span class="pista"><span style="width:${Math.round(q / max * 100)}%"></span></span><span class="cant">${q}</span></div>`).join('');
+    }
+    html += '</div>';
+
+    // Pines a preparar (todos los pedidos pendientes)
+    const filas = pinesVisibles().map((pn) => ({ pn, r: reservado(pn.id), s: pn.stock || 0 })).filter((x) => x.r > 0);
+    if (filas.length) {
+      html += '<div class="carta"><h2>📌 Pines a preparar</h2><table class="tabla"><tr><th>Pin</th><th class="num">Pedidos</th><th class="num">Stock</th><th class="num">Quedan</th></tr>' +
+        filas.map((x) => { const d = x.s - x.r; return `<tr><td>${h(x.pn.nombre)}</td><td class="num negrita">${x.r}</td><td class="num">${x.s}</td><td class="num ${d < 0 ? 'rojo negrita' : d <= 2 ? 'naranja' : ''}">${d}</td></tr>`; }).join('') +
+        '</table></div>';
+    }
+
+    // Copia de seguridad
+    const ult = D.ajustes.ultimoRespaldo;
+    const diasSin = ult ? Math.floor((Date.now() - new Date(ult).getTime()) / 86400000) : null;
+    if (D.pedidos.length && (diasSin === null || diasSin >= 7)) {
+      html += `<div class="alerta">💾 ${diasSin === null ? 'Todavía no guardaste una copia de tus datos' : 'Tu última copia es de hace ' + diasSin + ' días'}.
+        <div class="grupo-btn"><button class="btn primario" data-accion="respaldo-excel">Guardar copia en Excel</button></div></div>`;
+    }
+    return html;
   }
 
   function alertasGenerales() {
@@ -375,11 +677,6 @@
       : `${a.getDate()} ${MESES_CORTOS[a.getMonth()]} – ${b.getDate()} ${MESES_CORTOS[b.getMonth()]}`;
 
     let html = '';
-    if (!D.pedidos.length && !D.ajustes.importadoExcel) {
-      html += `<div class="carta bienvenida">${SVG_PERRO}<h2>¡Bienvenida a Pin up!</h2>
-        <p>Puedes recuperar tus pedidos de tu Excel: elige el archivo (desde Archivos, iCloud o WhatsApp). Se lee aquí mismo, en tu teléfono.</p>
-        <button class="btn primario ancho" data-accion="importar-excel">📥 Importar mi Excel de pedidos</button></div>`;
-    }
     html += alertasGenerales();
 
     html += `<div class="semana-nav">
@@ -405,7 +702,7 @@
     const pendientesDia = delDia.filter(activo);
     html += `<div class="seccion-titulo">${fechaLarga(ui.diaSel)}${ui.diaSel === hoy ? ' · hoy' : ''}</div>`;
     if (pendientesDia.length) {
-      html += `<button class="btn wa ancho" style="margin-bottom:10px" data-accion="repartidor-dia" data-id="${ui.diaSel}">🛵 Enviar entregas al repartidor (${pendientesDia.length})</button>`;
+      html += `<button class="btn primario ancho" style="margin-bottom:10px" data-accion="ver-ruta" data-id="${ui.diaSel}">🛵 Ruta del día (${pendientesDia.length} entrega${pendientesDia.length > 1 ? 's' : ''})</button>`;
     }
     html += delDia.length ? delDia.map(tarjeta).join('') : vacio(SVG_HUELLA, 'No hay entregas este día.');
 
@@ -422,6 +719,7 @@
   // =====================================================================
   const FILTROS = [
     { id: 'activos', nombre: 'Pendientes' },
+    { id: 'coordinar', nombre: 'Por coordinar' },
     { id: 'nopagados', nombre: 'Sin pagar' },
     { id: 'entregados', nombre: 'Entregados' },
     { id: 'todos', nombre: 'Todos' }
@@ -429,6 +727,7 @@
   function listaFiltrada() {
     let ps = D.pedidos.slice();
     if (ui.filtro === 'activos') ps = ps.filter(activo);
+    if (ui.filtro === 'coordinar') ps = ps.filter((p) => activo(p) && (!p.fecha || !p.hora || p.estado === 'coordinar' || p.estado === 'faltahora'));
     if (ui.filtro === 'nopagados') ps = ps.filter((p) => !p.pagado && p.estado !== 'cancelado');
     if (ui.filtro === 'entregados') ps = ps.filter((p) => p.estado === 'entregado');
     const q = ui.busqueda.trim().toLowerCase();
@@ -436,7 +735,7 @@
       ps = ps.filter((p) => [p.cliente, p.telefono, p.notas, listaPines(p, ' ', ''), (lugar(p.lugarId) || {}).nombre].join(' ').toLowerCase().includes(q));
     }
     const clave = (p) => (p.fecha || '9999-99-99') + (p.hora || '99');
-    if (ui.filtro === 'activos' || ui.filtro === 'nopagados') ps.sort((a, b) => clave(a).localeCompare(clave(b)));
+    if (ui.filtro === 'activos' || ui.filtro === 'nopagados' || ui.filtro === 'coordinar') ps.sort((a, b) => clave(a).localeCompare(clave(b)));
     else ps.sort((a, b) => clave(b).localeCompare(clave(a)));
     return ps;
   }
@@ -451,102 +750,65 @@
   }
 
   // =====================================================================
-  // Vista: Resumen
-  // =====================================================================
-  function vistaResumen() {
-    const hoy = hoyISO();
-    const mes = hoy.slice(0, 7);
-    const validos = D.pedidos.filter((p) => p.estado !== 'cancelado');
-    const cobrado = validos.filter((p) => p.pagado).reduce((s, p) => s + totalPedido(p), 0);
-    const cobradoMes = validos.filter((p) => p.pagado && (p.pagadoEn || p.fecha || '').slice(0, 7) === mes).reduce((s, p) => s + totalPedido(p), 0);
-    const porCobrar = validos.filter((p) => !p.pagado).reduce((s, p) => s + totalPedido(p), 0);
-    const pinesPend = D.pedidos.filter(activo).reduce((s, p) => s + calcular(p).cantidad, 0);
-
-    let html = alertasGenerales();
-    html += `<div class="cifras">
-      <div class="cifra"><div class="val verde">${dinero(cobrado)}</div><div class="lbl">Cobrado (total)</div></div>
-      <div class="cifra"><div class="val rojo">${dinero(porCobrar)}</div><div class="lbl">Por cobrar</div></div>
-      <div class="cifra"><div class="val">${dinero(cobradoMes)}</div><div class="lbl">Cobrado en ${MESES[aFecha(hoy).getMonth()]}</div></div>
-      <div class="cifra"><div class="val">${pinesPend}</div><div class="lbl">Pines por entregar</div></div>
-    </div>`;
-
-    // Pines a preparar
-    const filas = pinesVisibles().map((pn) => ({ pn, r: reservado(pn.id), s: pn.stock || 0 })).filter((x) => x.r > 0 || x.s > 0);
-    html += '<div class="carta"><h2>📌 Pines a preparar</h2>';
-    if (filas.length) {
-      html += '<table class="tabla"><tr><th>Pin</th><th class="num">Pedidos</th><th class="num">Stock</th><th class="num">Quedan</th></tr>' +
-        filas.map((x) => {
-          const d = x.s - x.r;
-          return `<tr><td>${h(x.pn.nombre)}</td><td class="num negrita">${x.r}</td><td class="num">${x.s}</td><td class="num ${d < 0 ? 'rojo negrita' : d <= 2 ? 'naranja' : ''}">${d}</td></tr>`;
-        }).join('') + '</table>';
-    } else html += vacio(SVG_BALON, 'Nada que preparar.');
-    html += '</div>';
-
-    // Entregas de hoy y mañana
-    for (const [f, titulo] of [[hoy, 'Entregas de hoy'], [sumarDias(hoy, 1), 'Entregas de mañana']]) {
-      const ps = D.pedidos.filter((p) => p.fecha === f && activo(p)).sort((a, b) => (a.hora || '99').localeCompare(b.hora || '99'));
-      html += `<div class="carta"><h2>🛵 ${titulo} (${ps.length})</h2>`;
-      html += ps.length ? '<ul class="lista-simple">' + ps.map((p) => `<li data-accion="editar" data-id="${p.id}">
-          <div class="fila entre"><b>${h(p.hora || 'sin hora')} · ${h(p.cliente)}</b><span class="${p.pagado ? 'verde' : 'rojo'} peq">${p.pagado ? 'Pagado' : 'Cobrar ' + dinero(totalPedido(p))}</span></div>
-          <div class="suave peq">${h((lugar(p.lugarId) || {}).nombre || 'sin lugar')} · ${h(listaPines(p, ', ', ''))}</div></li>`).join('') + '</ul>'
-        : '<div class="vacio">Ninguna.</div>';
-      html += '</div>';
-    }
-
-    // Recordatorio de copia de seguridad
-    const ult = D.ajustes.ultimoRespaldo;
-    const diasSin = ult ? Math.floor((Date.now() - new Date(ult).getTime()) / 86400000) : null;
-    if (D.pedidos.length && (diasSin === null || diasSin >= 7)) {
-      html += `<div class="alerta">💾 ${diasSin === null ? 'Todavía no guardaste una copia' : 'Tu última copia es de hace ' + diasSin + ' días'}.
-        <div class="grupo-btn"><button class="btn primario" data-accion="respaldo-excel">Guardar copia en Excel</button></div></div>`;
-    }
-    return html;
-  }
-
-  // =====================================================================
   // Vista: Más
   // =====================================================================
   function vistaMas() {
     const items = [
+      ['abrir-clientes', '👥', 'Clientes'],
       ['abrir-catalogo', '📌', 'Catálogo de pines y stock'],
+      ['abrir-recibir', '📦', 'Llegó mercadería'],
       ['abrir-precios', '💲', 'Precios por categoría'],
       ['abrir-horarios', '🗓️', 'Mis horarios disponibles'],
       ['abrir-lugares', '📍', 'Lugares de entrega'],
       ['abrir-repartidor', '🛵', 'Repartidor'],
-      ['abrir-mensajes', '💬', 'Mensajes de WhatsApp'],
+      ['abrir-mensajes', '💬', 'Textos de los mensajes'],
       ['abrir-respaldo', '💾', 'Copia de seguridad (Excel)'],
       ['abrir-instalar', '📱', 'Instalar en el iPhone']
     ];
     let html = items.map(([a, i, t]) => `<button class="menu-item" data-accion="${a}"><span class="ico">${i}</span>${t}<span class="flecha">›</span></button>`).join('');
     html += '<button class="menu-item" data-accion="importar-excel"><span class="ico">📥</span>Importar pedidos desde un Excel<span class="flecha">›</span></button>';
+    // Número en el ícono: en iPhone necesita el permiso de notificaciones
+    if ('setAppBadge' in navigator && 'Notification' in window) {
+      html += Notification.permission === 'granted'
+        ? '<div class="menu-item suave"><span class="ico">🔴</span>Número de entregas en el ícono: activado</div>'
+        : '<button class="menu-item" data-accion="activar-insignia"><span class="ico">🔴</span>Mostrar las entregas del día en el ícono<span class="flecha">›</span></button>';
+    }
     return html;
   }
 
   // =====================================================================
   // Render principal
   // =====================================================================
-  const TITULOS = { agenda: 'Agenda', pedidos: 'Pedidos', resumen: 'Resumen', mas: 'Más' };
+  const TITULOS = { hoy: 'Hoy', agenda: 'Agenda', pedidos: 'Pedidos', mas: 'Más' };
   function render() {
     $('#titulo').textContent = TITULOS[ui.tab];
-    $('#topbar-acciones').innerHTML = ui.tab === 'agenda' ? '<button data-accion="hoy">Hoy</button>' : '';
+    $('#topbar-acciones').innerHTML = ui.tab === 'agenda' ? '<button data-accion="hoy">Hoy</button>'
+      : ui.tab === 'hoy' ? '<button data-accion="pegar-pedido">📋 Pegar pedido</button>' : '';
     const v = $('#vista');
+    if (ui.tab === 'hoy') v.innerHTML = vistaHoy();
     if (ui.tab === 'agenda') v.innerHTML = vistaAgenda();
     if (ui.tab === 'pedidos') v.innerHTML = vistaPedidos();
-    if (ui.tab === 'resumen') v.innerHTML = vistaResumen();
     if (ui.tab === 'mas') v.innerHTML = vistaMas();
     document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('activo', b.dataset.tab === ui.tab));
     $('#fab').style.display = ui.tab === 'mas' ? 'none' : '';
+    actualizarInsignia();
+  }
+  function irA(tab) {
+    ui.tab = tab;
+    if (hojaActual) cerrarHoja(); else render();
+    $('#vista').scrollTop = 0;
   }
 
   // =====================================================================
   // Formulario de pedido
   // =====================================================================
-  function abrirEditor(id) {
+  function abrirEditor(id, previo) {
     original = id ? pedido(id) : null;
-    borrador = original ? JSON.parse(JSON.stringify(original)) : {
+    borrador = original ? JSON.parse(JSON.stringify(original)) : Object.assign({
       id: null, cliente: '', telefono: '', fecha: '', hora: '', lugarId: '', estado: 'coordinar',
       pagado: false, notas: '', items: {}, precioEspecial: null
-    };
+    }, previo ? JSON.parse(JSON.stringify(previo)) : {});
+    if (!original) borrador.estado = !borrador.fecha ? 'coordinar' : !borrador.hora ? 'faltahora' : 'confirmado';
     abrirHoja({
       titulo: original ? 'Editar pedido' : 'Nuevo pedido',
       confirmarCierre: true,
@@ -564,7 +826,8 @@
 
   function htmlEditor() {
     const b = borrador;
-    let html = `<label>Cliente</label><input data-campo="cliente" value="${h(b.cliente)}" placeholder="Nombre" autocomplete="off">
+    let html = `<label>Cliente</label><input data-campo="cliente" value="${h(b.cliente)}" placeholder="Nombre" autocomplete="off" autocapitalize="words">
+      <div id="ed-sugerencias" class="sugerencias"></div>
       <label>Teléfono (WhatsApp)</label><input data-campo="telefono" type="tel" inputmode="tel" value="${h(b.telefono)}" placeholder="+591 7xxxxxxx">
       <label>Pines</label>`;
     const visibles = D.pines.filter((pn) => !pn.archivado || b.items[pn.id]);
@@ -640,12 +903,24 @@
       } else b.lugarId = el.value;
     } else b[campo] = el.value;
 
+    if (campo === 'cliente' && !original) pintarSugerencias();
+
     if ((campo === 'fecha' || campo === 'hora') && activo(b)) {
       if (!b.fecha) b.estado = 'coordinar';
       else if (!b.hora) b.estado = 'faltahora';
       else if (b.estado === 'coordinar' || b.estado === 'faltahora') b.estado = 'confirmado';
       $('#ed-estados').innerHTML = htmlSegEstados();
     }
+  }
+
+  /* Mientras escribe el nombre: clientes conocidos (toque = completa teléfono y lugar). */
+  function pintarSugerencias() {
+    const caja = $('#ed-sugerencias');
+    if (!caja) return;
+    const t = borrador.cliente.trim();
+    const cs = t.length >= 2 ? buscarClientes(t, 4).filter((c) => c.clave !== sinAcentos(t) || !borrador.telefono) : [];
+    caja.innerHTML = cs.map((c) => `<button type="button" data-accion="ed-cliente" data-id="${h(c.clave)}">
+      <b>${h(c.nombre)}</b><small>${h([c.telefono, (lugar(c.lugarId) || {}).nombre, c.pedidos.length + ' pedido' + (c.pedidos.length > 1 ? 's' : '')].filter(Boolean).join(' · '))}</small></button>`).join('');
   }
 
   function cambiarCantidad(pid, delta) {
@@ -699,15 +974,15 @@
 
   function abrirMenuWa(id) {
     const p = pedido(id);
-    const tel = p.telefono ? h(p.telefono) : '<span class="naranja">Sin teléfono: WhatsApp te pedirá elegir el contacto.</span>';
+    const tel = p.telefono ? '📞 ' + h(p.telefono) : 'Sin teléfono: podrás copiar el texto para Messenger.';
     abrirHoja({
-      titulo: 'WhatsApp a ' + p.cliente,
+      titulo: 'Mensaje a ' + p.cliente,
       render: () => `<p class="suave peq">${tel}</p><div class="opciones">
         <button data-accion="wa" data-id="${p.id}" data-valor="propuesta">🗓️ Proponer horarios<small>Le envías tus próximos horarios libres</small></button>
         <button data-accion="wa" data-id="${p.id}" data-valor="confirmacion">✅ Confirmar la entrega<small>Fecha, hora, lugar y total</small></button>
         <button data-accion="wa" data-id="${p.id}" data-valor="recordatorio">⏰ Recordatorio del día<small>Para enviar el mismo día de la entrega</small></button>
         <button data-accion="wa" data-id="${p.id}" data-valor="cobro">💵 Recordar el pago<small>Total pendiente de pago</small></button>
-        <button data-accion="wa" data-id="${p.id}" data-valor="libre">💬 Abrir el chat<small>Sin mensaje preparado</small></button>
+        ${p.telefono ? `<button data-accion="wa" data-id="${p.id}" data-valor="libre">💬 Abrir el chat de WhatsApp<small>Sin mensaje preparado</small></button>` : ''}
       </div>`
     });
   }
@@ -727,13 +1002,29 @@
         return `<p class="suave peq">Marca los horarios que quieres proponer a ${h(p.cliente)}:</p>` +
           hs.map((x) => `<label class="interruptor" style="margin-top:6px"><span>${h(textoHorario(x).slice(2))}${x.ocupados ? `<br><small class="suave">Ya tienes ${x.ocupados} entrega${x.ocupados > 1 ? 's' : ''}</small>` : ''}</span>
             <input type="checkbox" data-k="${h(x.k)}" ${ui.propSel.has(x.k) ? 'checked' : ''}></label>`).join('') +
-          `<div class="grupo-btn"><button class="btn wa ancho" data-accion="wa-enviar-propuesta" data-id="${p.id}">Abrir WhatsApp</button></div>`;
+          `<div class="grupo-btn"><button class="btn primario ancho" data-accion="wa-enviar-propuesta" data-id="${p.id}">Preparar el mensaje</button></div>`;
       },
       onInput: (e) => {
         const k = e.target.dataset.k;
         if (!k) return;
         if (e.target.checked) ui.propSel.add(k); else ui.propSel.delete(k);
       }
+    });
+  }
+
+  /* Muestra el mensaje listo (se puede retocar) con «WhatsApp» y «Copiar el texto». */
+  function abrirMensaje(cfg) {
+    ui.msg = cfg; // { titulo, texto, telefono, volver }
+    abrirHoja({
+      titulo: cfg.titulo,
+      volver: cfg.volver,
+      render: () => `<textarea id="msg-texto" class="msg-texto" rows="9">${h(ui.msg.texto)}</textarea>
+        <div class="grupo-btn">
+          <button class="btn wa" data-accion="msg-wa">WhatsApp</button>
+          <button class="btn primario" data-accion="msg-copiar">📋 Copiar el texto</button>
+        </div>
+        <p class="suave peq">«Copiar el texto» sirve para pegarlo en Messenger (Marketplace). ${ui.msg.telefono ? '' : 'Sin teléfono, WhatsApp te pedirá elegir el contacto.'}</p>`,
+      onInput: (e) => { if (e.target.id === 'msg-texto') ui.msg.texto = e.target.value; }
     });
   }
 
@@ -751,6 +1042,156 @@
     const aCobrar = ps.filter((p) => !p.pagado).reduce((s, p) => s + totalPedido(p), 0);
     t += `\nTotal a cobrar: ${dinero(aCobrar)}`;
     return t;
+  }
+
+  // =====================================================================
+  // Pegar un pedido (texto del cliente desde Messenger / WhatsApp)
+  // =====================================================================
+  function abrirPegar(texto) {
+    ui.pegado = texto || '';
+    abrirHoja({
+      titulo: 'Pegar pedido',
+      render: () => {
+        const r = interpretarMensaje(ui.pegado);
+        const algo = Object.keys(r.items).length;
+        return '<p class="suave peq">Copia el mensaje del cliente en Messenger o WhatsApp y pégalo aquí. Pin up reconoce los pines, las cantidades, el día, la hora, el lugar y el teléfono.</p>' +
+          '<button class="btn ancho" data-accion="pegar-portapapeles">📋 Pegar lo que copié</button>' +
+          '<textarea id="pegar-texto" class="msg-texto" rows="5" placeholder="Ej.: Hola, quiero 2 de Messi y 1 Snoopy, ¿mañana a las 4 en el Obelisco?">' + h(ui.pegado) + '</textarea>' +
+          '<div id="pegar-resultado">' + htmlPegado(r, algo) + '</div>';
+      },
+      onInput: (e) => {
+        if (e.target.id !== 'pegar-texto') return;
+        ui.pegado = e.target.value;
+        const r = interpretarMensaje(ui.pegado);
+        $('#pegar-resultado').innerHTML = htmlPegado(r, Object.keys(r.items).length);
+      }
+    });
+  }
+  function htmlPegado(r, algo) {
+    if (!ui.pegado.trim()) return '';
+    return (algo ? '<div class="caja-total"><b>Encontré:</b><br>' + h(r.detalles.join(' · ')) + '</div>'
+      : '<div class="alerta">No reconocí ningún pin. Puedes crear el pedido igual y elegirlos a mano.</div>') +
+      '<div class="grupo-btn"><button class="btn primario ancho" data-accion="pegar-crear">Continuar con el pedido ›</button></div>';
+  }
+
+  // =====================================================================
+  // Ruta del día y recordatorios uno por uno
+  // =====================================================================
+  function abrirRuta(fecha) {
+    ui.rutaDia = fecha || hoyISO();
+    abrirHoja({
+      titulo: ui.rutaDia === hoyISO() ? 'Ruta de hoy' : 'Ruta · ' + fechaCorta(ui.rutaDia),
+      render: () => {
+        const f = ui.rutaDia;
+        const ps = entregasDelDia(f);
+        let html = '<div class="chips">' + [-1, 0, 1, 2].map((i) => { const d = sumarDias(hoyISO(), i); return '<button class="' + (d === f ? 'on' : '') + '" data-accion="ruta-dia" data-id="' + d + '">' + (i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : fechaCorta(d)) + '</button>'; }).join('') + '</div>';
+        if (!ps.length) return html + vacio(SVG_HUELLA, 'No hay entregas pendientes este día.');
+        const aCobrar = ps.filter((p) => !p.pagado).reduce((s, p) => s + totalPedido(p), 0);
+        const nPines = ps.reduce((s, p) => s + calcular(p).cantidad, 0);
+        html += '<div class="caja-total"><div class="fila entre"><span>' + ps.length + ' entrega' + (ps.length > 1 ? 's' : '') + ' · ' + nPines + ' pines</span><b>Cobrar ' + dinero(aCobrar) + '</b></div></div>';
+        html += '<div class="grupo-btn"><button class="btn primario" data-accion="ronda-iniciar">⏰ Recordar a cada cliente</button><button class="btn" data-accion="repartidor-dia" data-id="' + f + '">🛵 Repartidor</button></div>';
+        // Agrupado por lugar, en el orden de la primera hora
+        const grupos = [];
+        ps.forEach((p) => {
+          let g = grupos.find((x) => x.lugarId === (p.lugarId || ''));
+          if (!g) { g = { lugarId: p.lugarId || '', ps: [] }; grupos.push(g); }
+          g.ps.push(p);
+        });
+        grupos.forEach((g) => {
+          const l = lugar(g.lugarId);
+          html += '<div class="seccion-titulo">📍 ' + h(l ? l.nombre : 'Lugar por definir') + '</div>';
+          html += g.ps.map((p) => '<div class="parada"><div class="crece" data-accion="editar" data-id="' + p.id + '"><div><b>' + h(p.hora || 'Sin hora') + '</b> · ' + h(p.cliente) + '</div>' +
+            '<div class="peq suave">📌 ' + h(listaPines(p, ', ', '')) + '</div><div class="peq ' + (p.pagado ? 'verde' : 'cobrar') + '">' + (p.pagado ? '✓ Pagado' : 'Cobrar ' + dinero(totalPedido(p))) + '</div></div>' +
+            '<button class="btn chico ico-btn" data-accion="mensaje" data-id="' + p.id + '" data-valor="recordatorio" aria-label="Recordatorio">💬</button>' +
+            '<button class="btn primario chico" data-accion="entregar" data-id="' + p.id + '">✓</button></div>').join('');
+        });
+        return html;
+      }
+    });
+  }
+  function abrirRonda() {
+    const r = ui.ronda;
+    const p = pedido(r.ids[r.i]);
+    if (!p) { cerrarHoja(); return; }
+    ui.msg = { texto: rellenar(D.mensajes.recordatorio, p), telefono: p.telefono };
+    abrirHoja({
+      titulo: 'Recordatorio ' + (r.i + 1) + ' de ' + r.ids.length,
+      volver: () => abrirRuta(ui.rutaDia),
+      render: () => '<div class="fila entre"><b>' + h(p.cliente) + '</b><span class="suave peq">' + h(p.telefono || 'sin teléfono') + '</span></div>' +
+        '<textarea id="msg-texto" class="msg-texto" rows="8">' + h(ui.msg.texto) + '</textarea>' +
+        '<div class="grupo-btn"><button class="btn wa" data-accion="msg-wa">WhatsApp</button><button class="btn" data-accion="msg-copiar">📋 Copiar</button></div>' +
+        '<div class="grupo-btn"><button class="btn primario ancho" data-accion="ronda-sig">' + (r.i + 1 < r.ids.length ? 'Siguiente cliente ›' : 'Terminar ✓') + '</button></div>',
+      onInput: (e) => { if (e.target.id === 'msg-texto') ui.msg.texto = e.target.value; }
+    });
+  }
+
+  // =====================================================================
+  // Llegó mercadería (sumar stock de varios pines de una vez)
+  // =====================================================================
+  function abrirRecibir() {
+    ui.recibir = {};
+    abrirHoja({
+      titulo: 'Llegó mercadería',
+      der: '<button class="cerrar" data-accion="recibir-guardar">Sumar</button>',
+      render: () => {
+        const ps = pinesVisibles();
+        if (!ps.length) return '<div class="alerta">Todavía no hay pines. Agrégalos en el catálogo.</div><button class="btn primario ancho" data-accion="abrir-catalogo">Abrir el catálogo</button>';
+        let html = '<p class="suave peq">Indica cuántos llegaron de cada pin. Se suman al stock al tocar «Sumar».</p>';
+        const cats = D.categorias.concat([{ id: '?', nombre: 'Sin categoría' }]);
+        for (const c of cats) {
+          const lista = ps.filter((pn) => (cat(pn.categoriaId) ? pn.categoriaId : '?') === c.id);
+          if (!lista.length) continue;
+          if (D.categorias.length > 1) html += '<div class="cat-titulo">' + h(c.nombre) + '</div>';
+          html += lista.map((pn) => { const q = ui.recibir[pn.id] || 0; return '<div class="pin-fila"><div class="nombre">' + h(pn.nombre) + '<small>Stock actual: ' + (pn.stock || 0) + '</small></div>' +
+            '<div class="contador"><button class="menos" data-accion="recibir-menos" data-id="' + pn.id + '">−</button><span class="n" id="rc-' + pn.id + '">' + q + '</span><button data-accion="recibir-mas" data-id="' + pn.id + '">+</button><button class="mas5" data-accion="recibir-mas5" data-id="' + pn.id + '">+5</button></div></div>'; }).join('');
+        }
+        return html + '<div class="grupo-btn"><button class="btn primario ancho" data-accion="recibir-guardar">Sumar al stock</button></div>';
+      }
+    });
+  }
+  function cambiarRecibido(pid, d) {
+    const q = Math.max(0, (ui.recibir[pid] || 0) + d);
+    if (q) ui.recibir[pid] = q; else delete ui.recibir[pid];
+    $('#rc-' + pid).textContent = q;
+  }
+
+  // =====================================================================
+  // Clientes
+  // =====================================================================
+  function abrirClientes() {
+    ui.buscaCliente = '';
+    abrirHoja({
+      titulo: 'Clientes',
+      render: () => '<input class="buscar" id="buscar-cliente" type="search" placeholder="🔎 Nombre o teléfono" value="' + h(ui.buscaCliente) + '" autocomplete="off">' +
+        '<div id="lista-clientes">' + htmlClientes() + '</div>',
+      onInput: (e) => {
+        if (e.target.id !== 'buscar-cliente') return;
+        ui.buscaCliente = e.target.value;
+        $('#lista-clientes').innerHTML = htmlClientes();
+      }
+    });
+  }
+  function htmlClientes() {
+    const cs = ui.buscaCliente.trim() ? buscarClientes(ui.buscaCliente) : clientes();
+    if (!cs.length) return vacio(SVG_PERRO.replace('class="mascota"', 'class="mascota chica"'), D.pedidos.length ? 'Ningún cliente con ese nombre.' : 'Los clientes aparecen aquí solos, a partir de los pedidos.');
+    return '<ul class="lista-simple">' + cs.map((c) => '<li data-accion="cliente-ver" data-id="' + h(c.clave) + '"><div class="fila entre"><b>' + h(c.nombre) + '</b><span class="peq suave">' + c.pedidos.length + ' pedido' + (c.pedidos.length > 1 ? 's' : '') + '</span></div>' +
+      '<div class="peq suave">' + h([c.telefono, c.ultima ? 'último: ' + fechaCorta(c.ultima) : ''].filter(Boolean).join(' · ')) + '</div></li>').join('') + '</ul>';
+  }
+  function abrirCliente(clave) {
+    const c = clientes().find((x) => x.clave === clave);
+    if (!c) return abrirClientes();
+    const debe = c.pedidos.filter((p) => !p.pagado && p.estado !== 'cancelado').reduce((s, p) => s + totalPedido(p), 0);
+    abrirHoja({
+      titulo: c.nombre,
+      volver: () => abrirClientes(),
+      render: () => '<div class="cifras"><div class="cifra"><div class="val">' + c.pedidos.length + '</div><div class="lbl">Pedidos</div></div>' +
+        '<div class="cifra"><div class="val">' + dinero(c.total) + '</div><div class="lbl">Compró en total</div></div></div>' +
+        (debe ? '<div class="alerta roja">Debe ' + dinero(debe) + '</div>' : '') +
+        '<p class="peq">' + (c.telefono ? '📞 ' + h(c.telefono) : '<span class="suave">Sin teléfono</span>') + (c.lugarId && lugar(c.lugarId) ? ' · 📍 ' + h(lugar(c.lugarId).nombre) : '') + '</p>' +
+        '<div class="grupo-btn"><button class="btn primario" data-accion="cliente-repetir" data-id="' + h(c.clave) + '">🔁 Repetir el último pedido</button><button class="btn" data-accion="cliente-nuevo" data-id="' + h(c.clave) + '">＋ Pedido nuevo</button></div>' +
+        '<div class="seccion-titulo">Historial</div>' +
+        c.pedidos.slice().reverse().map(tarjeta).join('')
+    });
   }
 
   // =====================================================================
@@ -1162,23 +1603,24 @@
       const p = pedido(id);
       const tipo = el.dataset.valor;
       if (tipo === 'propuesta') return abrirPropuesta(id);
-      const texto = tipo === 'libre' ? '' : rellenar(D.mensajes[tipo], p);
-      abrirWhatsApp(p.telefono, texto);
-      cerrarHoja();
+      if (tipo === 'libre') { abrirWhatsApp(p.telefono, ''); cerrarHoja(); return; }
+      abrirMensaje({ titulo: NOMBRES_MENSAJES[tipo] || 'Mensaje', texto: rellenar(D.mensajes[tipo], p), telefono: p.telefono, volver: () => abrirMenuWa(id) });
     },
+    'mensaje': (id, el) => {
+      const p = pedido(id);
+      const tipo = el.dataset.valor;
+      abrirMensaje({ titulo: NOMBRES_MENSAJES[tipo] || 'Mensaje', texto: rellenar(D.mensajes[tipo], p), telefono: p.telefono });
+    },
+    'msg-wa': () => { abrirWhatsApp(ui.msg.telefono, ui.msg.texto); },
+    'msg-copiar': () => copiarTexto(ui.msg.texto),
     'wa-enviar-propuesta': (id) => {
       const p = pedido(id);
       const hs = proximosHorarios(14).filter((x) => ui.propSel.has(x.k));
       if (!hs.length) { aviso('Marca al menos un horario'); return; }
-      abrirWhatsApp(p.telefono, rellenar(D.mensajes.propuesta, p, { horarios: hs.map(textoHorario).join('\n') }));
-      cerrarHoja();
+      abrirMensaje({ titulo: 'Proponer horarios', texto: rellenar(D.mensajes.propuesta, p, { horarios: hs.map(textoHorario).join('\n') }), telefono: p.telefono, volver: () => abrirPropuesta(id) });
     },
     'repartidor-dia': (fecha) => {
-      if (!D.ajustes.repartidorTelefono) {
-        if (confirm('Todavía no guardaste el teléfono del repartidor. ¿Configurarlo ahora?')) abrirRepartidor();
-        return;
-      }
-      abrirWhatsApp(D.ajustes.repartidorTelefono, mensajeRepartidor(fecha));
+      abrirMensaje({ titulo: 'Para el repartidor', texto: mensajeRepartidor(fecha), telefono: D.ajustes.repartidorTelefono, volver: () => abrirRuta(fecha) });
     },
 
     // Editor de pedido
@@ -1280,7 +1722,82 @@
     'respaldo-excel': () => exportarExcel(),
     'respaldo-restaurar': () => $('#archivo-respaldo').click(),
     'importar-excel': () => { const i = $('#archivo-importar'); i.value = ''; i.click(); },
-    'abrir-instalar': () => abrirInstalar()
+    'abrir-instalar': () => abrirInstalar(),
+
+    // Tablero y acciones rápidas
+    'entregar': (id) => entregarRapido(id),
+    'ir-filtro': (id) => { ui.filtro = id; ui.busqueda = ''; irA('pedidos'); },
+    'ver-ruta': (fecha) => abrirRuta(fecha || hoyISO()),
+    'ruta-dia': (fecha) => { ui.rutaDia = fecha; abrirRuta(fecha); },
+    'ronda-iniciar': () => {
+      const ids = entregasDelDia(ui.rutaDia).map((p) => p.id);
+      if (!ids.length) return;
+      ui.ronda = { ids, i: 0 };
+      abrirRonda();
+    },
+    'ronda-sig': () => {
+      ui.ronda.i++;
+      if (ui.ronda.i < ui.ronda.ids.length) abrirRonda();
+      else { abrirRuta(ui.rutaDia); aviso('Recordatorios terminados ✓'); }
+    },
+    'pegar-pedido': () => abrirPegar(''),
+    'pegar-portapapeles': async () => {
+      try {
+        const t = await navigator.clipboard.readText();
+        if (!t) { aviso('No hay texto copiado'); return; }
+        ui.pegado = t;
+        refrescarHoja();
+      } catch (e) { aviso('Mantén el dedo en el recuadro y elige «Pegar»'); $('#pegar-texto').focus(); }
+    },
+    'pegar-crear': () => {
+      const r = interpretarMensaje(ui.pegado);
+      const conocido = r.telefono ? clientes().find((c) => c.telefono.replace(/D/g, '').endsWith(r.telefono.replace(/D/g, '').slice(-8))) : null;
+      abrirEditor(null, {
+        cliente: r.nombre || (conocido ? conocido.nombre : ''),
+        telefono: r.telefono || '',
+        lugarId: r.lugarId || (conocido ? conocido.lugarId : ''),
+        fecha: r.fecha, hora: r.hora, items: r.items,
+        notas: ''
+      });
+    },
+    'abrir-recibir': () => abrirRecibir(),
+    'recibir-mas': (id) => cambiarRecibido(id, +1),
+    'recibir-mas5': (id) => cambiarRecibido(id, +5),
+    'recibir-menos': (id) => cambiarRecibido(id, -1),
+    'recibir-guardar': () => {
+      const entradas = Object.entries(ui.recibir).filter(([, q]) => q > 0);
+      if (!entradas.length) { aviso('Indica cuántos pines llegaron'); return; }
+      const total = entradas.reduce((s, [, q]) => s + q, 0);
+      cerrarHoja();
+      conDeshacer(total + ' pines sumados al stock ✓', () => entradas.forEach(([id, q]) => { const pn = pin(id); if (pn) pn.stock = (pn.stock || 0) + q; }));
+    },
+    'abrir-clientes': () => abrirClientes(),
+    'cliente-ver': (clave) => abrirCliente(clave),
+    'cliente-repetir': (clave) => {
+      const c = clientes().find((x) => x.clave === clave);
+      const u = c.pedidos[c.pedidos.length - 1];
+      abrirEditor(null, { cliente: c.nombre, telefono: c.telefono, lugarId: c.lugarId, items: Object.assign({}, u.items), precioEspecial: u.precioEspecial });
+    },
+    'cliente-nuevo': (clave) => {
+      const c = clientes().find((x) => x.clave === clave);
+      abrirEditor(null, { cliente: c.nombre, telefono: c.telefono, lugarId: c.lugarId });
+    },
+    'ed-cliente': (clave) => {
+      const c = clientes().find((x) => x.clave === clave);
+      if (!c) return;
+      borrador.cliente = c.nombre;
+      if (c.telefono) borrador.telefono = c.telefono;
+      if (c.lugarId && !borrador.lugarId) borrador.lugarId = c.lugarId;
+      refrescarHoja();
+      aviso('Cliente conocido: datos completados');
+    },
+    'activar-insignia': async () => {
+      try {
+        const r = await Notification.requestPermission();
+        aviso(r === 'granted' ? 'Listo: el ícono mostrará las entregas del día' : 'Permiso no concedido');
+      } catch (e) { aviso('Tu teléfono no lo permite'); }
+      render();
+    }
   };
 
   // =====================================================================
@@ -1292,11 +1809,7 @@
     const fn = ACC[el.dataset.accion];
     if (fn) { e.preventDefault(); fn(el.dataset.id, el, e); }
   });
-  document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => {
-    ui.tab = b.dataset.tab;
-    render();
-    $('#vista').scrollTop = 0;
-  }));
+  document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => irA(b.dataset.tab)));
   // iPhone: bloquear el zoom con dos dedos (Safari ignora a veces user-scalable=no)
   ['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
   // El zoom por doble toque ya queda bloqueado por «touch-action» en styles.css
@@ -1341,7 +1854,8 @@
     b.style.height = '';
     document.documentElement.style.height = '';
     b.style.bottom = '';
-    if (!instalada || !ios) return;
+    const translucida = (document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]') || {}).content === 'black-translucent';
+    if (!instalada || !ios || !translucida) return; // con la barra de la hora opaca, iOS da la altura correcta
     // Instalada en iPhone, la app ocupa siempre toda la pantalla: usamos esa altura.
     // (No nos fiamos de innerHeight: iOS puede anunciar la altura completa y aun así dejar el hueco.)
     const vertical = window.matchMedia('(orientation: portrait)').matches;
