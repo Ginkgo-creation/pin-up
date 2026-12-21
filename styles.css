@@ -1,7 +1,10 @@
 :root {
-  --azul: #1e3a8a;
-  --azul-claro: #dbeafe;
-  --fondo: #f3f4f6;
+  /* Tema «Pin up»: verde cancha + dorado de pin esmaltado */
+  --azul: #1b6b3a;        /* color principal (verde cancha) */
+  --azul-claro: #e2f2e7;
+  --oro: #f2b705;
+  --cafe: #8a5a2b;
+  --fondo: #f5f5ef;
   --carta: #ffffff;
   --texto: #111827;
   --suave: #6b7280;
@@ -30,11 +33,15 @@ html, body {
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
 }
+html { background: var(--fondo); }
 body {
   position: fixed; inset: 0;
   display: flex; flex-direction: column;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  background: var(--fondo);
+  /* fondo con huellas de perro y balones, muy suaves */
+  background-color: var(--fondo);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill='%231b6b3a' fill-opacity='0.06'%3E%3Cg transform='translate(38 40) rotate(-20)'%3E%3Cellipse cx='0' cy='8' rx='11' ry='9'/%3E%3Cellipse cx='-11' cy='-6' rx='4.2' ry='5.5'/%3E%3Cellipse cx='-4' cy='-12' rx='4.2' ry='5.5'/%3E%3Cellipse cx='4' cy='-12' rx='4.2' ry='5.5'/%3E%3Cellipse cx='11' cy='-6' rx='4.2' ry='5.5'/%3E%3C/g%3E%3Cg transform='translate(128 128)'%3E%3Ccircle r='15' fill='none' stroke='%231b6b3a' stroke-opacity='0.07' stroke-width='3'/%3E%3Cpath d='M0-6 5.7-1.9 3.5 4.9h-7L-5.7-1.9Z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  background-size: 180px 180px;
   color: var(--texto);
   font-size: 16px;
 }
@@ -59,10 +66,17 @@ label { display: block; font-size: 14px; color: var(--suave); margin: 12px 0 4px
 /* ---------- Barra superior ---------- */
 .topbar {
   flex: none; z-index: 10;
-  background: var(--azul); color: #fff;
+  /* verde con franjas de cancha */
+  background: var(--azul) repeating-linear-gradient(90deg, rgba(255,255,255,.055) 0 34px, transparent 34px 68px);
+  color: #fff;
   padding: calc(env(safe-area-inset-top) + 10px) 16px 12px;
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border-bottom: 3px solid var(--oro);
 }
+.marca { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.marca .logo { width: 34px; height: 34px; flex: none; }
+.marca .textos { display: flex; flex-direction: column; line-height: 1.1; }
+.marca .app { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--oro); }
 .topbar h1 { font-size: 21px; margin: 0; }
 .topbar button { color: #fff; background: rgba(255,255,255,.16); padding: 8px 12px; border-radius: 10px; font-size: 15px; }
 
@@ -92,12 +106,19 @@ main {
 .tabbar button.activo .ico { filter: none; opacity: 1; }
 
 .fab {
-  position: fixed; right: 18px; z-index: 15;
+  position: absolute; right: 18px; z-index: 15; /* absoluto dentro del body (alto real de pantalla) */
   bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
   width: 60px; height: 60px; border-radius: 50%;
-  background: var(--azul); color: #fff; font-size: 34px; line-height: 1;
-  box-shadow: 0 6px 16px rgba(30,58,138,.4);
+  background: var(--oro); color: #14432a; font-size: 36px; font-weight: 700; line-height: 1;
+  border: 3px solid #fff;
+  box-shadow: 0 6px 16px rgba(27,107,58,.35);
 }
+
+/* ---------- Mascota e íconos del tema ---------- */
+.mascota { display: block; width: 96px; height: 96px; margin: 0 auto 6px; }
+.vacio .ico-tema { display: block; width: 40px; height: 40px; margin: 0 auto 6px; opacity: .55; }
+.bienvenida { text-align: center; }
+.bienvenida h2 { margin-top: 0; }
 
 /* ---------- Tarjetas y listas ---------- */
 .carta { background: var(--carta); border-radius: var(--radio); padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
@@ -177,11 +198,11 @@ main {
 .pedido .total { font-weight: 700; font-size: 16px; }
 
 /* ---------- Hoja deslizante (formularios) ---------- */
-.hoja-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.hoja-fondo { position: absolute; inset: 0; background: rgba(0,0,0,.4); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .hoja-fondo.abierta { opacity: 1; pointer-events: auto; }
 .hoja {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-  max-height: 92vh; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 50;
+  max-height: 92%; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain; touch-action: pan-y;
   background: var(--fondo); border-radius: 20px 20px 0 0;
   transform: translateY(105%); transition: transform .25s ease;
@@ -248,7 +269,7 @@ main {
 
 /* ---------- Aviso flotante ---------- */
 .aviso {
-  position: fixed; left: 50%; z-index: 60; transform: translate(-50%, 20px);
+  position: absolute; left: 50%; z-index: 60; transform: translate(-50%, 20px);
   bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 90px);
   background: #111827; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 15px;
   opacity: 0; pointer-events: none; transition: all .2s; max-width: 90vw; text-align: center;

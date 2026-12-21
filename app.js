@@ -1,4 +1,4 @@
-/* Mis Pines — gestión de pedidos y entregas de pines.
+/* Pin up — gestión de pedidos y entregas de pines.
    Todo se guarda en el teléfono (localStorage). */
 (function () {
   'use strict';
@@ -33,6 +33,30 @@
     recordatorio: 'Recordatorio del día',
     cobro: 'Recordar el pago'
   };
+
+  // Dibujos del tema (perrito, balón, huella)
+  const SVG_PERRO = `<svg class="mascota" viewBox="0 0 120 120" aria-hidden="true">
+    <ellipse cx="60" cy="112" rx="32" ry="5" fill="#000" opacity=".08"/>
+    <path d="M32 38C13 40 8 78 22 87c10 4 15-16 17-31Z" fill="#8a5a2b"/>
+    <path d="M88 38c19 2 24 40 10 49-10 4-15-16-17-31Z" fill="#8a5a2b"/>
+    <ellipse cx="60" cy="60" rx="32" ry="30" fill="#e9b97c"/>
+    <ellipse cx="60" cy="77" rx="19" ry="14" fill="#fbe6c8"/>
+    <circle cx="48" cy="56" r="4.6" fill="#1f2937"/><circle cx="72" cy="56" r="4.6" fill="#1f2937"/>
+    <circle cx="49.6" cy="54.4" r="1.5" fill="#fff"/><circle cx="73.6" cy="54.4" r="1.5" fill="#fff"/>
+    <ellipse cx="60" cy="69.5" rx="6.5" ry="4.8" fill="#1f2937"/>
+    <path d="M60 74v5m-8 1q8 6 16 0" stroke="#1f2937" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <path d="M56.5 82.5q3.5 8 7 0Z" fill="#f472b6"/>
+    <path d="M33 92q27 13 54 0" stroke="#1b6b3a" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <circle cx="60" cy="100" r="7.5" fill="#f2b705"/><circle cx="60" cy="100" r="4.6" fill="#fff"/>
+    <path d="M60 97.4l2.4 1.8-.9 2.9h-3l-.9-2.9Z" fill="#14432a"/>
+  </svg>`;
+  const SVG_BALON = `<svg class="ico-tema" viewBox="-12 -12 24 24" aria-hidden="true"><g stroke="#1b6b3a" stroke-linecap="round" fill="none">
+    <circle r="10.5" stroke-width="1.6"/><path d="M0-4.3 4.1-1.3 2.5 3.5h-5L-4.1-1.3Z" fill="#1b6b3a" stroke-width="1"/>
+    <path d="M0-4.3V-10.4M4.1-1.3 9.9-3.2M2.5 3.5 6.1 8.4M-2.5 3.5-6.1 8.4M-4.1-1.3-9.9-3.2" stroke-width="1.4"/></g></svg>`;
+  const SVG_HUELLA = `<svg class="ico-tema" viewBox="-16 -20 32 34" aria-hidden="true"><g fill="#8a5a2b">
+    <ellipse cx="0" cy="6" rx="10" ry="8"/><ellipse cx="-10" cy="-6" rx="3.8" ry="5"/><ellipse cx="-3.6" cy="-12" rx="3.8" ry="5"/>
+    <ellipse cx="3.6" cy="-12" rx="3.8" ry="5"/><ellipse cx="10" cy="-6" rx="3.8" ry="5"/></g></svg>`;
+  const vacio = (svg, texto) => `<div class="vacio">${svg}${texto}</div>`;
 
   // =====================================================================
   // Utilidades
@@ -353,7 +377,7 @@
 
     let html = '';
     if (!D.pedidos.length && !D.ajustes.importadoExcel) {
-      html += `<div class="carta"><h2>¡Bienvenida! 👋</h2>
+      html += `<div class="carta bienvenida">${SVG_PERRO}<h2>¡Bienvenida a Pin up!</h2>
         <p>Puedes recuperar tus pedidos de tu Excel: elige el archivo (desde Archivos, iCloud o WhatsApp). Se lee aquí mismo, en tu teléfono.</p>
         <button class="btn primario ancho" data-accion="importar-excel">📥 Importar mi Excel de pedidos</button></div>`;
     }
@@ -384,13 +408,13 @@
     if (pendientesDia.length) {
       html += `<button class="btn wa ancho" style="margin-bottom:10px" data-accion="repartidor-dia" data-id="${ui.diaSel}">🛵 Enviar entregas al repartidor (${pendientesDia.length})</button>`;
     }
-    html += delDia.length ? delDia.map(tarjeta).join('') : '<div class="vacio">No hay entregas este día.</div>';
+    html += delDia.length ? delDia.map(tarjeta).join('') : vacio(SVG_HUELLA, 'No hay entregas este día.');
 
     // Por coordinar
     const porCoordinar = D.pedidos.filter((p) => activo(p) && (!p.fecha || !p.hora || p.estado === 'coordinar' || p.estado === 'faltahora'))
       .sort((x, y) => (x.fecha || '9999').localeCompare(y.fecha || '9999'));
     html += `<div class="seccion-titulo">Por coordinar (${porCoordinar.length})</div>`;
-    html += porCoordinar.length ? porCoordinar.map(tarjeta).join('') : '<div class="vacio">Todo está coordinado 🎉</div>';
+    html += porCoordinar.length ? porCoordinar.map(tarjeta).join('') : vacio(SVG_BALON, '¡Todo está coordinado!');
     return html;
   }
 
@@ -419,7 +443,7 @@
   }
   function htmlListaPedidos() {
     const ps = listaFiltrada();
-    return ps.length ? ps.map(tarjeta).join('') : '<div class="vacio">No hay pedidos aquí.</div>';
+    return ps.length ? ps.map(tarjeta).join('') : vacio(SVG_HUELLA, 'No hay pedidos aquí.');
   }
   function vistaPedidos() {
     return `<input class="buscar" id="buscar" type="search" placeholder="🔎 Buscar cliente, pin, lugar…" value="${h(ui.busqueda)}">
@@ -456,7 +480,7 @@
           const d = x.s - x.r;
           return `<tr><td>${h(x.pn.nombre)}</td><td class="num negrita">${x.r}</td><td class="num">${x.s}</td><td class="num ${d < 0 ? 'rojo negrita' : d <= 2 ? 'naranja' : ''}">${d}</td></tr>`;
         }).join('') + '</table>';
-    } else html += '<div class="vacio">Nada que preparar.</div>';
+    } else html += vacio(SVG_BALON, 'Nada que preparar.');
     html += '</div>';
 
     // Entregas de hoy y mañana
@@ -922,7 +946,7 @@
         <li>Abre esta página en <b>Safari</b>.</li>
         <li>Toca el botón <b>Compartir</b> (el cuadrado con la flecha ⬆️).</li>
         <li>Elige <b>«Agregar a pantalla de inicio»</b>.</li>
-        <li>Toca <b>Agregar</b>. ¡Listo! El ícono «Mis Pines» aparece junto a tus apps.</li></ol>
+        <li>Toca <b>Agregar</b>. ¡Listo! El ícono «Pin up» aparece junto a tus apps.</li></ol>
         <p class="suave peq">Después funciona incluso sin internet.</p></div>`
     });
   }
@@ -957,14 +981,14 @@
     ]));
     D.ajustes.ultimoRespaldo = new Date().toISOString();
     const json = JSON.stringify(D);
-    const trozos = [['NO MODIFICAR — copia de seguridad de la app Mis Pines']];
+    const trozos = [['NO MODIFICAR — copia de seguridad de la app Pin up']];
     for (let i = 0; i < json.length; i += 30000) trozos.push([json.slice(i, i + 30000)]);
     const blob = Excel.crearXlsx([
       { nombre: 'Pedidos', filas: filasPed, anchos: [16, 16, 12, 8, 20, 14].concat(usados.map(() => 10), [10, 10, 8, 40]) },
       { nombre: 'Stock', filas: filasStock, anchos: [20, 16, 8, 11, 8] },
       { nombre: 'Respaldo', filas: trozos, oculta: true }
     ]);
-    const nombre = 'MisPines-copia-' + hoyISO() + '.xlsx';
+    const nombre = 'PinUp-copia-' + hoyISO() + '.xlsx';
     const ok = await compartirArchivo(blob, nombre);
     if (ok) { guardar(); aviso('Copia creada ✓'); if (hojaActual) refrescarHoja(); else render(); }
     else D.ajustes.ultimoRespaldo = null;
@@ -973,7 +997,7 @@
   async function restaurarDesde(archivo) {
     try {
       const filas = await Excel.leerHojaXlsx(archivo, 'Respaldo');
-      if (!filas || filas.length < 2) throw new Error('Este archivo no es una copia de Mis Pines.');
+      if (!filas || filas.length < 2) throw new Error('Este archivo no es una copia de Pin up.');
       const json = filas.slice(1).map((f) => f[0] || '').join('');
       const nuevo = normalizar(JSON.parse(json));
       if (!confirm(`La copia tiene ${nuevo.pedidos.length} pedidos y ${nuevo.pines.length} pines.\n\nSe reemplazarán TODOS los datos actuales. ¿Continuar?`)) return;
@@ -1309,13 +1333,30 @@
     }
   });
 
+  // iPhone, app abierta desde su ícono: iOS anuncia una altura demasiado pequeña
+  // (le resta la barra de estado), lo que deja un hueco abajo. Usamos la altura real de la pantalla.
+  function ajustarAltura() {
+    const b = document.body;
+    const instalada = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    b.style.height = '';
+    b.style.bottom = '';
+    if (!instalada || !ios) return;
+    const vertical = window.matchMedia('(orientation: portrait)').matches;
+    const alto = vertical ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    if (alto > window.innerHeight) { b.style.bottom = 'auto'; b.style.height = alto + 'px'; }
+  }
+  window.addEventListener('resize', ajustarAltura);
+  window.addEventListener('orientationchange', () => setTimeout(ajustarAltura, 300));
+
   // =====================================================================
   // Arranque
   // =====================================================================
+  ajustarAltura();
   render();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.misPines = { get datos() { return D; }, ui, calcular, precioCategoria, totalPedido };
+  window.pinUp = { get datos() { return D; }, ui, calcular, precioCategoria, totalPedido };
 })();

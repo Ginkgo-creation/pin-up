@@ -20,4 +20,4 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': TIPOS[path.extname(archivo)], 'Cache-Control': 'no-cache' });
     res.end(datos);
   });
-}).listen(PUERTO, '127.0.0.1', () => console.log('Mis Pines en http://127.0.0.1:' + PUERTO));
+}).listen(PUERTO, '127.0.0.1', () => console.log('Pin up en http://127.0.0.1:' + PUERTO));
