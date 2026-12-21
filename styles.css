@@ -19,7 +19,9 @@
   --st-entregado: #16a34a;
   --st-cancelado: #dc2626;
   --radio: 14px;
-  --tabbar-h: 62px;
+  --tabbar-h: 54px;
+  /* bajo las pestañas: el espacio de la barra de inicio del iPhone, un poco reducido como en las apps nativas */
+  --tab-pie: max(6px, calc(env(safe-area-inset-bottom) - 12px));
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -94,7 +96,7 @@ main {
 .tabbar {
   flex: none; z-index: 20;
   display: flex; background: #fff; border-top: 1px solid var(--borde);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--tab-pie);
 }
 .tabbar button {
   flex: 1; height: var(--tabbar-h);
@@ -107,7 +109,7 @@ main {
 
 .fab {
   position: absolute; right: 18px; z-index: 15; /* absoluto dentro del body (alto real de pantalla) */
-  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
+  bottom: calc(var(--tabbar-h) + var(--tab-pie) + 16px);
   width: 60px; height: 60px; border-radius: 50%;
   background: var(--oro); color: #14432a; font-size: 36px; font-weight: 700; line-height: 1;
   border: 3px solid #fff;
@@ -270,7 +272,7 @@ main {
 /* ---------- Aviso flotante ---------- */
 .aviso {
   position: absolute; left: 50%; z-index: 60; transform: translate(-50%, 20px);
-  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 90px);
+  bottom: calc(var(--tabbar-h) + var(--tab-pie) + 90px);
   background: #111827; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 15px;
   opacity: 0; pointer-events: none; transition: all .2s; max-width: 90vw; text-align: center;
 }

@@ -1,6 +1,6 @@
 /* Permite usar la app sin internet.
    Al publicar una nueva versión, cambiar el número de VERSION. */
-const VERSION = 'pinup-v5';
+const VERSION = 'pinup-v6';
 const ARCHIVOS = [
   './',
   'index.html',
