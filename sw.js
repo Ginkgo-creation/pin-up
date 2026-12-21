@@ -1,6 +1,6 @@
 /* Permite usar la app sin internet.
    Al publicar una nueva versión, cambiar el número de VERSION. */
-const VERSION = 'pinup-v9';
+const VERSION = 'pinup-v10';
 const LECTOR = 'pinup-lector-v1'; // lector de capturas: se guarda aparte y no se borra en cada versión
 const ARCHIVOS = [
   './',

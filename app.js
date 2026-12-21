@@ -1,4 +1,4 @@
-/* Pin up — gestión de pedidos y entregas de pines.
+/* Pin Up! — gestión de pedidos y entregas de pines.
    Todo se guarda en el teléfono (localStorage). */
 (function () {
   'use strict';
@@ -565,7 +565,7 @@
     let html = '';
 
     if (!D.pedidos.length && !D.ajustes.importadoExcel) {
-      html += `<div class="carta bienvenida">${SVG_PERRO}<h2>¡Bienvenida a Pin up!</h2>
+      html += `<div class="carta bienvenida">${SVG_PERRO}<h2>¡Bienvenida a Pin Up!</h2>
         <p>Puedes recuperar tus pedidos de tu Excel: elige el archivo (desde Archivos, iCloud o WhatsApp). Se lee aquí mismo, en tu teléfono.</p>
         <button class="btn primario ancho" data-accion="importar-excel">📥 Importar mi Excel de pedidos</button></div>`;
     }
@@ -1055,7 +1055,7 @@
       render: () => {
         const r = interpretarMensaje(ui.pegado);
         const algo = Object.keys(r.items).length;
-        return '<p class="suave peq">Haz capturas de la conversación (Messenger o WhatsApp) o copia los mensajes del cliente. Pin up reconoce los pines, las cantidades, el día, la hora, el lugar y el teléfono.</p>' +
+        return '<p class="suave peq">Haz capturas de la conversación (Messenger o WhatsApp) o copia los mensajes del cliente. Pin Up! reconoce los pines, las cantidades, el día, la hora, el lugar y el teléfono.</p>' +
           '<button class="btn primario ancho" data-accion="leer-capturas">📷 Leer capturas de la conversación</button>' +
           '<div id="ocr-estado" class="peq suave"></div>' +
           '<div class="grupo-btn"><button class="btn" data-accion="pegar-portapapeles">📋 Pegar lo que copié</button>' +
@@ -1514,7 +1514,7 @@
         <li>Abre esta página en <b>Safari</b>.</li>
         <li>Toca el botón <b>Compartir</b> (el cuadrado con la flecha ⬆️).</li>
         <li>Elige <b>«Agregar a pantalla de inicio»</b>.</li>
-        <li>Toca <b>Agregar</b>. ¡Listo! El ícono «Pin up» aparece junto a tus apps.</li></ol>
+        <li>Toca <b>Agregar</b>. ¡Listo! El ícono «Pin Up!» aparece junto a tus apps.</li></ol>
         <p class="suave peq">Después funciona incluso sin internet.</p></div>`
     });
   }
@@ -1549,7 +1549,7 @@
     ]));
     D.ajustes.ultimoRespaldo = new Date().toISOString();
     const json = JSON.stringify(D);
-    const trozos = [['NO MODIFICAR — copia de seguridad de la app Pin up']];
+    const trozos = [['NO MODIFICAR — copia de seguridad de la app Pin Up!']];
     for (let i = 0; i < json.length; i += 30000) trozos.push([json.slice(i, i + 30000)]);
     const blob = Excel.crearXlsx([
       { nombre: 'Pedidos', filas: filasPed, anchos: [16, 16, 12, 8, 20, 14].concat(usados.map(() => 10), [10, 10, 8, 40]) },
@@ -1565,7 +1565,7 @@
   async function restaurarDesde(archivo) {
     try {
       const filas = await Excel.leerHojaXlsx(archivo, 'Respaldo');
-      if (!filas || filas.length < 2) throw new Error('Este archivo no es una copia de Pin up.');
+      if (!filas || filas.length < 2) throw new Error('Este archivo no es una copia de Pin Up!');
       const json = filas.slice(1).map((f) => f[0] || '').join('');
       const nuevo = normalizar(JSON.parse(json));
       if (!confirm(`La copia tiene ${nuevo.pedidos.length} pedidos y ${nuevo.pines.length} pines.\n\nSe reemplazarán TODOS los datos actuales. ¿Continuar?`)) return;
