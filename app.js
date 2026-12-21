@@ -1049,13 +1049,17 @@
   // =====================================================================
   function abrirPegar(texto) {
     ui.pegado = texto || '';
+    ui.nombreCaptura = '';
     abrirHoja({
       titulo: 'Pegar pedido',
       render: () => {
         const r = interpretarMensaje(ui.pegado);
         const algo = Object.keys(r.items).length;
-        return '<p class="suave peq">Copia el mensaje del cliente en Messenger o WhatsApp y pégalo aquí. Pin up reconoce los pines, las cantidades, el día, la hora, el lugar y el teléfono.</p>' +
-          '<button class="btn ancho" data-accion="pegar-portapapeles">📋 Pegar lo que copié</button>' +
+        return '<p class="suave peq">Haz capturas de la conversación (Messenger o WhatsApp) o copia los mensajes del cliente. Pin up reconoce los pines, las cantidades, el día, la hora, el lugar y el teléfono.</p>' +
+          '<button class="btn primario ancho" data-accion="leer-capturas">📷 Leer capturas de la conversación</button>' +
+          '<div id="ocr-estado" class="peq suave"></div>' +
+          '<div class="grupo-btn"><button class="btn" data-accion="pegar-portapapeles">📋 Pegar lo que copié</button>' +
+          (ui.pegado ? '<button class="btn" data-accion="pegar-borrar">Borrar</button>' : '') + '</div>' +
           '<textarea id="pegar-texto" class="msg-texto" rows="5" placeholder="Ej.: Hola, quiero 2 de Messi y 1 Snoopy, ¿mañana a las 4 en el Obelisco?">' + h(ui.pegado) + '</textarea>' +
           '<div id="pegar-resultado">' + htmlPegado(r, algo) + '</div>';
       },
@@ -1072,6 +1076,130 @@
     return (algo ? '<div class="caja-total"><b>Encontré:</b><br>' + h(r.detalles.join(' · ')) + '</div>'
       : '<div class="alerta">No reconocí ningún pin. Puedes crear el pedido igual y elegirlos a mano.</div>') +
       '<div class="grupo-btn"><button class="btn primario ancho" data-accion="pegar-crear">Continuar con el pedido ›</button></div>';
+  }
+
+  // =====================================================================
+  // Lectura de capturas de pantalla (todo en el teléfono, nada sale a internet)
+  // =====================================================================
+  let lector = null;
+  function cargarScript(src) {
+    return new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar ' + src));
+      document.head.appendChild(s);
+    });
+  }
+  async function obtenerLector(progreso) {
+    if (lector) return lector;
+    if (!window.Tesseract) await cargarScript('ocr/tesseract.min.js');
+    const base = new URL('ocr/', location.href).href;
+    let fallar;
+    const error = new Promise((_, mal) => { fallar = mal; });
+    const espera = setTimeout(() => fallar(new Error('tiempo agotado')), 180000);
+    try {
+      lector = await Promise.race([Tesseract.createWorker('spa', 1, {
+        workerPath: base + 'worker.min.js',
+        corePath: base + 'core',
+        langPath: base + 'lang',
+        workerBlobURL: false,
+        logger: progreso,
+        errorHandler: (e) => fallar(e instanceof Error ? e : new Error(String(e)))
+      }), error]);
+    } finally { clearTimeout(espera); }
+    return lector;
+  }
+
+  /* Convierte el texto TSV del lector en líneas con su posición. */
+  function lineasTSV(tsv) {
+    const mapa = new Map();
+    tsv.split('\n').forEach((fila) => {
+      const c = fila.split('\t');
+      if (c.length < 12 || c[0] !== '5') return; // nivel 5 = palabra
+      const conf = Number(c[10]), txt = c.slice(11).join('\t').trim();
+      if (!txt || conf < 0) return;
+      const k = c[2] + '-' + c[3] + '-' + c[4];
+      const x0 = Number(c[6]), y0 = Number(c[7]), x1 = x0 + Number(c[8]), y1 = y0 + Number(c[9]);
+      if (!mapa.has(k)) mapa.set(k, { palabras: [], x0, y0, x1, y1, conf: 0 });
+      const l = mapa.get(k);
+      l.palabras.push(txt); l.conf += conf;
+      l.x0 = Math.min(l.x0, x0); l.y0 = Math.min(l.y0, y0); l.x1 = Math.max(l.x1, x1); l.y1 = Math.max(l.y1, y1);
+    });
+    return Array.from(mapa.values()).map((l) => ({ texto: l.palabras.join(' '), conf: l.conf / l.palabras.length, x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1, n: l.palabras.length, cortas: l.palabras.filter((w) => w.length <= 1).length }))
+      .sort((a, b) => a.y0 - b.y0);
+  }
+
+  /* Separa las líneas de una captura: nombre del cliente (arriba), mensajes del cliente (izquierda),
+     mensajes propios (derecha) y textos del sistema (horas, barra de escribir, teclado…). */
+  function clasificarCaptura(lineas, W, H) {
+    const res = { nombre: '', cliente: [], propias: 0, todas: [] };
+    const letras = (t) => (t.match(/[A-Za-zÁÉÍÓÚÑáéíóúñ]/g) || []).length;
+    let mejorNombre = null;
+    for (const l of lineas) {
+      const cy = (l.y0 + l.y1) / 2;
+      if (letras(l.texto) < 2 || l.conf < 40) continue;
+      if (l.n >= 4 && l.cortas / l.n > 0.6) continue; // teclado
+      // Cabecera: nombre del contacto (la línea de texto más grande, arriba)
+      if (cy < H * 0.14) {
+        if (cy > H * 0.035 && l.x0 > W * 0.08 && l.x0 < W * 0.55 && !/activ|línea|linea|ahora|online|escrib|messenger|marketplace/i.test(l.texto)) {
+          const alto = l.y1 - l.y0;
+          if (!mejorNombre || alto > mejorNombre.alto) mejorNombre = { alto, texto: l.texto };
+        }
+        continue;
+      }
+      if (cy > H * 0.9) continue; // barra para escribir
+      res.todas.push(l.texto);
+      const izq = l.x0, der = W - l.x1;
+      if (izq < W * 0.22 && izq < der) res.cliente.push(l.texto);        // burbuja del cliente
+      else if (Math.abs(izq - der) < W * 0.12 && l.x1 - l.x0 < W * 0.6) continue; // centrado: hora o aviso
+      else res.propias++;                                                   // mensaje propio (derecha)
+    }
+    if (mejorNombre) {
+      const n = mejorNombre.texto.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ' .-]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (n.length >= 2 && n.length <= 40) res.nombre = n;
+    }
+    return res;
+  }
+
+  async function leerCapturas(archivos) {
+    const est = (t) => { const e = $('#ocr-estado'); if (e) e.innerHTML = t; };
+    const lista = Array.from(archivos).slice(0, 8);
+    if (!lista.length) return;
+    let actual = 0;
+    const progreso = (m) => {
+      if (m.status === 'recognizing text') est('🔎 Leyendo captura ' + (actual + 1) + ' de ' + lista.length + '… ' + Math.round(m.progress * 100) + '%');
+      else if (/load|initializ/.test(m.status || '')) est('⏳ Preparando el lector… (la primera vez se descarga, necesita internet)');
+    };
+    est('⏳ Preparando el lector…');
+    let w;
+    try { w = await obtenerLector(progreso); }
+    catch (e) { lector = null; est('<span class="rojo">No se pudo preparar el lector. La primera vez necesitas internet; vuelve a intentarlo.</span>'); return; }
+    const vistas = new Set(sinAcentos(ui.pegado).split('\n').map((x) => x.trim()).filter(Boolean));
+    const nuevas = [];
+    let propias = 0, sinCliente = 0;
+    for (actual = 0; actual < lista.length; actual++) {
+      try {
+        const img = await createImageBitmap(lista[actual]);
+        const cv = document.createElement('canvas');
+        cv.width = img.width; cv.height = img.height;
+        cv.getContext('2d').drawImage(img, 0, 0);
+        const { data } = await w.recognize(cv, {}, { tsv: true });
+        const r = clasificarCaptura(lineasTSV(data.tsv || ''), img.width, img.height);
+        if (r.nombre && !ui.nombreCaptura) ui.nombreCaptura = r.nombre;
+        propias += r.propias;
+        let lineas = r.cliente;
+        if (!lineas.length && r.todas.length) { lineas = r.todas; sinCliente++; } // diseño desconocido: se guarda todo
+        for (const t of lineas) {
+          const k = sinAcentos(t).trim();
+          if (k && !vistas.has(k)) { vistas.add(k); nuevas.push(t); }
+        }
+      } catch (e) { sinCliente++; }
+    }
+    if (nuevas.length) ui.pegado = (ui.pegado.trim() ? ui.pegado.trim() + '\n' : '') + nuevas.join('\n');
+    if (hojaActual && hojaActual.titulo === 'Pegar pedido') refrescarHoja();
+    est((nuevas.length ? '✓ ' + nuevas.length + ' línea' + (nuevas.length > 1 ? 's' : '') + ' del cliente leída' + (nuevas.length > 1 ? 's' : '') : 'No encontré texto nuevo') +
+      (propias ? ' · ignoré ' + propias + ' de tus mensajes' : '') +
+      (ui.nombreCaptura ? ' · cliente: <b>' + h(ui.nombreCaptura) + '</b>' : '') +
+      (sinCliente ? '<br><span class="naranja">En ' + sinCliente + ' captura' + (sinCliente > 1 ? 's' : '') + ' no distinguí los mensajes del cliente: revisa el texto.</span>' : ''));
   }
 
   // =====================================================================
@@ -1745,12 +1873,16 @@
       try {
         const t = await navigator.clipboard.readText();
         if (!t) { aviso('No hay texto copiado'); return; }
-        ui.pegado = t;
+        ui.pegado = (ui.pegado.trim() ? ui.pegado.trim() + '\n' : '') + t.trim();
         refrescarHoja();
+        aviso('Texto añadido ✓');
       } catch (e) { aviso('Mantén el dedo en el recuadro y elige «Pegar»'); $('#pegar-texto').focus(); }
     },
+    'pegar-borrar': () => { ui.pegado = ''; ui.nombreCaptura = ''; refrescarHoja(); },
+    'leer-capturas': () => { const i = $('#archivo-capturas'); i.value = ''; i.click(); },
     'pegar-crear': () => {
       const r = interpretarMensaje(ui.pegado);
+      if (!r.nombre && ui.nombreCaptura) r.nombre = ui.nombreCaptura;
       const conocido = r.telefono ? clientes().find((c) => c.telefono.replace(/D/g, '').endsWith(r.telefono.replace(/D/g, '').slice(-8))) : null;
       abrirEditor(null, {
         cliente: r.nombre || (conocido ? conocido.nombre : ''),
@@ -1824,6 +1956,9 @@
     if (e.target.tagName === 'SELECT' && tipo === 'input') return; // se trata en "change"
     if (hojaActual && hojaActual.onInput) hojaActual.onInput(e);
   }));
+  $('#archivo-capturas').addEventListener('change', (e) => {
+    if (e.target.files.length) leerCapturas(e.target.files);
+  });
   $('#archivo-importar').addEventListener('change', (e) => {
     if (e.target.files[0]) importarDesdeExcel(e.target.files[0]);
   });
