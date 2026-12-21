@@ -1,6 +1,6 @@
 /* Permite usar la app sin internet.
    Al publicar una nueva versión, cambiar el número de VERSION. */
-const VERSION = 'pinup-v4';
+const VERSION = 'pinup-v5';
 const ARCHIVOS = [
   './',
   'index.html',
@@ -8,13 +8,13 @@ const ARCHIVOS = [
   'app.js',
   'excel.js',
   'manifest.webmanifest',
-  'icons/icon-192.png',
-  'icons/icon-512.png',
-  'icons/apple-touch-icon.png'
+  'icons/pinup-192.png',
+  'icons/pinup-512.png',
+  'icons/pinup-180.png'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
