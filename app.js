@@ -1272,8 +1272,12 @@
   document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => {
     ui.tab = b.dataset.tab;
     render();
-    window.scrollTo(0, 0);
+    $('#vista').scrollTop = 0;
   }));
+  // iPhone: bloquear el zoom con dos dedos (Safari ignora a veces user-scalable=no)
+  ['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+  // El zoom por doble toque ya queda bloqueado por «touch-action» en styles.css
+  // (así los toques rápidos en − / + siguen funcionando).
   $('#fab').addEventListener('click', () => abrirEditor(null));
   $('#hoja-fondo').addEventListener('click', intentarCerrar);
   ['input', 'change'].forEach((tipo) => $('#hoja').addEventListener(tipo, (e) => {

@@ -1,6 +1,6 @@
 /* Permite usar la app sin internet.
    Al publicar una nueva versión, cambiar el número de VERSION. */
-const VERSION = 'mispines-v1';
+const VERSION = 'mispines-v2';
 const ARCHIVOS = [
   './',
   'index.html',
