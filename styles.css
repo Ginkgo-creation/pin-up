@@ -71,7 +71,7 @@ label { display: block; font-size: 14px; color: var(--suave); margin: 12px 0 4px
   /* verde con franjas de cancha */
   background: var(--azul) repeating-linear-gradient(90deg, rgba(255,255,255,.055) 0 34px, transparent 34px 68px);
   color: #fff;
-  padding: calc(env(safe-area-inset-top) + 10px) 16px 12px;
+  padding: calc(env(safe-area-inset-top) + 18px) 16px 12px; /* bien separado de la hora del iPhone */
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   border-bottom: 3px solid var(--oro);
 }
@@ -202,22 +202,39 @@ main {
 /* ---------- Hoja deslizante (formularios) ---------- */
 .hoja-fondo { position: absolute; inset: 0; background: rgba(0,0,0,.4); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .hoja-fondo.abierta { opacity: 1; pointer-events: auto; }
+/* La hoja tiene dos partes: la cabecera (Cancelar / título / Cerrar) que NUNCA se mueve,
+   y el cuerpo, que es lo único que se desplaza. */
 .hoja {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 50;
-  max-height: 92%; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain; touch-action: pan-y;
+  max-height: calc(100% - env(safe-area-inset-top) - 16px);
+  display: flex; flex-direction: column; overflow: hidden;
   background: var(--fondo); border-radius: 20px 20px 0 0;
   transform: translateY(105%); transition: transform .25s ease;
-  padding: 0 16px calc(env(safe-area-inset-bottom) + 20px);
   max-width: 700px; margin: 0 auto;
 }
 .hoja.abierta { transform: translateY(0); }
 .hoja-cab {
-  position: sticky; top: 0; z-index: 2; background: var(--fondo);
-  display: flex; align-items: center; justify-content: space-between; padding: 14px 0 10px;
+  flex: none; z-index: 2; background: var(--fondo);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 14px 16px 10px; border-bottom: 1px solid var(--borde);
 }
-.hoja-cab h2 { margin: 0; font-size: 19px; }
-.hoja-cab .cerrar { font-size: 15px; color: var(--azul); font-weight: 600; padding: 6px; }
+.hoja-cab h2 { margin: 0; font-size: 18px; text-align: center; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoja-cab .cerrar { font-size: 16px; color: var(--azul); font-weight: 600; padding: 8px 4px; min-width: 64px; text-align: left; }
+.hoja-cab > :last-child { text-align: right; }
+#hoja-cuerpo {
+  flex: 1; min-height: 0;
+  overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain; touch-action: pan-y;
+  padding: 4px 16px calc(env(safe-area-inset-bottom) + 24px);
+}
+/* Con el teclado abierto: la hoja ocupa justo la parte visible de la pantalla,
+   así «Cerrar» y «Guardar» quedan siempre a la vista. */
+.hoja.abierta.teclado {
+  top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100%); max-height: none;
+  border-radius: 0; transition: none;
+}
+.hoja.teclado .hoja-cab { padding-top: calc(env(safe-area-inset-top) + 8px); }
+.hoja.teclado #hoja-cuerpo { padding-bottom: 24px; }
 
 /* ---------- Selector de pines (+ / −) ---------- */
 .cat-titulo { font-weight: 700; margin: 14px 0 6px; font-size: 15px; }

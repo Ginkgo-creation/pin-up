@@ -293,22 +293,21 @@
   function abrirHoja(cfg) {
     hojaActual = cfg;
     pintarHoja();
-    $('#hoja').scrollTop = 0;
+    $('#hoja-cuerpo').scrollTop = 0;
     $('#hoja').classList.add('abierta');
     $('#hoja-fondo').classList.add('abierta');
-    document.body.style.overflow = 'hidden';
   }
   function pintarHoja() {
     const c = hojaActual;
-    const izq = c.volver ? '<button class="cerrar" data-accion="hoja-volver">‹ Volver</button>' : (c.izq || '<span style="width:64px"></span>');
+    const izq = c.volver ? '<button class="cerrar" data-accion="hoja-volver">‹ Volver</button>' : (c.izq || '<span class="cerrar"></span>');
     const der = c.der || '<button class="cerrar" data-accion="hoja-cerrar">Cerrar</button>';
     $('#hoja').innerHTML = `<div class="hoja-cab">${izq}<h2>${h(c.titulo)}</h2>${der}</div><div id="hoja-cuerpo">${c.render()}</div>`;
   }
   function refrescarHoja() {
     if (!hojaActual) return;
-    const st = $('#hoja').scrollTop;
+    const st = $('#hoja-cuerpo').scrollTop;
     pintarHoja();
-    $('#hoja').scrollTop = st;
+    $('#hoja-cuerpo').scrollTop = st;
   }
   function cerrarHoja() {
     hojaActual = null;
@@ -316,7 +315,7 @@
     original = null;
     $('#hoja').classList.remove('abierta');
     $('#hoja-fondo').classList.remove('abierta');
-    document.body.style.overflow = '';
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // cierra el teclado
     render();
   }
   function intentarCerrar() {
@@ -1353,6 +1352,38 @@
   }
   window.addEventListener('resize', ajustarAltura);
   window.addEventListener('pageshow', ajustarAltura);
+
+  // Teclado del iPhone: mientras está abierto, la hoja ocupa solo la parte visible
+  // de la pantalla (encima del teclado), con la cabecera «Cerrar / Guardar» siempre visible.
+  function ajustarTeclado() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const raiz = document.documentElement.style;
+    raiz.setProperty('--vv-h', Math.round(vv.height) + 'px');
+    raiz.setProperty('--vv-top', Math.round(vv.offsetTop) + 'px');
+    const enCampo = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    const teclado = enCampo && (document.body.getBoundingClientRect().height - vv.height > 150);
+    $('#hoja').classList.toggle('teclado', !!teclado);
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', ajustarTeclado);
+    window.visualViewport.addEventListener('scroll', ajustarTeclado);
+  }
+  document.addEventListener('focusin', (e) => {
+    if (!e.target.closest || !e.target.closest('#hoja')) return;
+    setTimeout(() => {
+      ajustarTeclado();
+      // el campo elegido queda a la vista, desplazando solo el cuerpo de la hoja
+      const cuerpo = $('#hoja-cuerpo');
+      if (!cuerpo || !cuerpo.contains(e.target)) return;
+      const rc = cuerpo.getBoundingClientRect();
+      const re = e.target.getBoundingClientRect();
+      if (re.top < rc.top + 10 || re.bottom > rc.bottom - 10) {
+        cuerpo.scrollTo({ top: cuerpo.scrollTop + (re.top - rc.top) - rc.height / 3, behavior: 'smooth' });
+      }
+    }, 350);
+  });
+  document.addEventListener('focusout', () => setTimeout(ajustarTeclado, 150));
   window.addEventListener('orientationchange', () => setTimeout(ajustarAltura, 300));
 
   // =====================================================================
