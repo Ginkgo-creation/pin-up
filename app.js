@@ -1340,13 +1340,19 @@
     const instalada = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     b.style.height = '';
+    document.documentElement.style.height = '';
     b.style.bottom = '';
     if (!instalada || !ios) return;
+    // Instalada en iPhone, la app ocupa siempre toda la pantalla: usamos esa altura.
+    // (No nos fiamos de innerHeight: iOS puede anunciar la altura completa y aun así dejar el hueco.)
     const vertical = window.matchMedia('(orientation: portrait)').matches;
     const alto = vertical ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    if (alto > window.innerHeight) { b.style.bottom = 'auto'; b.style.height = alto + 'px'; }
+    b.style.bottom = 'auto';
+    b.style.height = alto + 'px';
+    document.documentElement.style.height = alto + 'px';
   }
   window.addEventListener('resize', ajustarAltura);
+  window.addEventListener('pageshow', ajustarAltura);
   window.addEventListener('orientationchange', () => setTimeout(ajustarAltura, 300));
 
   // =====================================================================
