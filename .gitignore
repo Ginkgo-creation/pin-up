@@ -1,0 +1,8 @@
+# Jamais de données clients en ligne
+*.xlsx
+*.xls
+*.csv
+*.json
+!manifest.webmanifest
+# Réglages locaux
+.claude/

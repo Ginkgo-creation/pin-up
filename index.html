@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1e3a8a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Mis Pines">
+  <title>Mis Pines</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="titulo">Agenda</h1>
+    <div id="topbar-acciones"></div>
+  </header>
+
+  <main id="vista"></main>
+
+  <button id="fab" class="fab" aria-label="Nuevo pedido">+</button>
+
+  <nav class="tabbar">
+    <button data-tab="agenda" class="activo"><span class="ico">📅</span><span>Agenda</span></button>
+    <button data-tab="pedidos"><span class="ico">📦</span><span>Pedidos</span></button>
+    <button data-tab="resumen"><span class="ico">📊</span><span>Resumen</span></button>
+    <button data-tab="mas"><span class="ico">⚙️</span><span>Más</span></button>
+  </nav>
+
+  <div id="hoja-fondo" class="hoja-fondo"></div>
+  <section id="hoja" class="hoja" role="dialog" aria-modal="true"></section>
+
+  <div id="aviso" class="aviso"></div>
+
+  <input type="file" id="archivo-importar" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+
+  <script src="excel.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
