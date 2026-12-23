@@ -7,7 +7,7 @@
   --fondo: #f5f5ef;
   --carta: #ffffff;
   --texto: #111827;
-  --suave: #6b7280;
+  --suave: #55606e;
   --borde: #e5e7eb;
   --verde: #16a34a;
   --rojo: #dc2626;
@@ -88,7 +88,7 @@ main {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
-  padding: 12px max(12px, calc((100% - 700px) / 2)) 96px;
+  padding: 12px max(12px, calc((100% - 700px) / 2)) 28px;
 }
 .pedido .cliente, .pedido .det, .pedido .pines, .pin-fila .nombre, .menu-item, .lista-simple li { overflow-wrap: anywhere; }
 
@@ -107,14 +107,14 @@ main {
 .tabbar button.activo { color: var(--azul); font-weight: 600; }
 .tabbar button.activo .ico { filter: none; opacity: 1; }
 
-.fab {
-  position: absolute; right: 18px; z-index: 15; /* absoluto dentro del body (alto real de pantalla) */
-  bottom: calc(var(--tabbar-h) + var(--tab-pie) + 16px);
-  width: 60px; height: 60px; border-radius: 50%;
-  background: var(--oro); color: #14432a; font-size: 36px; font-weight: 700; line-height: 1;
-  border: 3px solid #fff;
-  box-shadow: 0 6px 16px rgba(27,107,58,.35);
+/* Nuevo pedido: en el centro de la barra, así nunca tapa los botones de las tarjetas */
+.tabbar .fab span {
+  display: flex; align-items: center; justify-content: center;
+  width: 46px; height: 46px; border-radius: 50%;
+  background: var(--oro); color: #14432a; font-size: 32px; font-weight: 700; line-height: 1; padding-bottom: 3px;
+  box-shadow: 0 2px 6px rgba(27,107,58,.3);
 }
+.tabbar .fab:active span { transform: scale(.94); }
 
 /* ---------- Mascota e íconos del tema ---------- */
 .mascota { display: block; width: 96px; height: 96px; margin: 0 auto 6px; }
@@ -132,7 +132,7 @@ main {
 .fila.entre { justify-content: space-between; }
 .crece { flex: 1; min-width: 0; }
 .suave { color: var(--suave); }
-.peq { font-size: 13px; }
+.peq { font-size: 14px; }
 .negrita { font-weight: 700; }
 .rojo { color: var(--rojo); }
 .verde { color: var(--verde); }
@@ -147,13 +147,13 @@ main {
 .btn.peligro { background: #fee2e2; color: var(--rojo); }
 .btn.wa { background: var(--whatsapp); color: #fff; }
 .btn.ancho { width: 100%; }
-.btn.chico { padding: 7px 10px; font-size: 14px; border-radius: 9px; }
+.btn.chico { padding: 7px 10px; min-height: 40px; font-size: 14px; border-radius: 9px; }
 .btn:disabled { opacity: .4; }
 .grupo-btn { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .grupo-btn .btn { flex: 1 1 auto; }
 
 /* ---------- Estados ---------- */
-.estado { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
+.estado { display: inline-block; padding: 7px 11px; border-radius: 999px; font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
 .st-coordinar { background: var(--st-coordinar); }
 .st-faltahora { background: var(--st-faltahora); }
 .st-confirmado { background: var(--st-confirmado); }
@@ -161,9 +161,10 @@ main {
 .st-cancelado { background: var(--st-cancelado); }
 .punto { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
-.pago { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 2px solid; white-space: nowrap; }
+.pago { display: inline-block; min-height: 38px; padding: 4px 11px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 2px solid; white-space: nowrap; }
 .pago.si { color: var(--verde); border-color: var(--verde); background: #dcfce7; }
-.pago.no { color: var(--rojo); border-color: var(--rojo); background: #fff; }
+.pago.no { color: var(--rojo); border-color: var(--rojo); background: #fff; } /* rojo = entregado y sin pagar */
+.pago.luego { color: var(--suave); border-color: #cfd5dc; background: #fff; }
 
 /* ---------- Agenda semanal ---------- */
 .semana-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
@@ -174,7 +175,7 @@ main {
   background: #fff; border-radius: 12px; padding: 8px 2px; text-align: center; min-height: 86px;
   display: flex; flex-direction: column; align-items: center; gap: 3px; border: 2px solid transparent;
 }
-.dia .nom { font-size: 11px; color: var(--suave); text-transform: uppercase; }
+.dia .nom { font-size: 12px; color: var(--suave); text-transform: uppercase; }
 .dia .num { font-size: 18px; font-weight: 700; }
 .dia .cant { font-size: 12px; font-weight: 700; color: var(--azul); }
 .dia .puntos { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 40px; }
@@ -182,7 +183,7 @@ main {
 .dia.hoy { border-color: var(--azul); }
 .dia.sel { background: var(--azul); color: #fff; }
 .dia.sel .nom, .dia.sel .cant { color: #fff; }
-.leyenda { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--suave); margin: 10px 2px 0; }
+.leyenda { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; color: var(--suave); margin: 10px 2px 0; }
 .leyenda span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- Tarjeta de pedido ---------- */
@@ -240,7 +241,7 @@ main {
 .cat-titulo { font-weight: 700; margin: 14px 0 6px; font-size: 15px; }
 .pin-fila { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 12px; padding: 8px 10px; margin-bottom: 6px; }
 .pin-fila .nombre { flex: 1; min-width: 0; }
-.pin-fila .nombre small { display: block; color: var(--suave); font-size: 12px; }
+.pin-fila .nombre small { display: block; color: var(--suave); font-size: 13px; }
 .contador { display: flex; align-items: center; gap: 6px; }
 .contador button { width: 42px; height: 42px; border-radius: 50%; background: var(--azul-claro); color: var(--azul); font-size: 24px; font-weight: 700; line-height: 1; }
 .contador button.menos { background: #f3f4f6; color: var(--texto); }
@@ -270,7 +271,7 @@ main {
 .cifra .val { font-size: 24px; font-weight: 800; }
 .cifra .lbl { font-size: 13px; color: var(--suave); }
 .tabla { width: 100%; border-collapse: collapse; font-size: 15px; }
-.tabla th { text-align: left; font-size: 12px; color: var(--suave); font-weight: 600; padding: 6px 4px; border-bottom: 1px solid var(--borde); }
+.tabla th { text-align: left; font-size: 13px; color: var(--suave); font-weight: 600; padding: 6px 4px; border-bottom: 1px solid var(--borde); }
 .tabla td { padding: 8px 4px; border-bottom: 1px solid var(--borde); }
 .tabla td.num, .tabla th.num { text-align: right; }
 
@@ -278,6 +279,12 @@ main {
 .menu-item { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: #fff; padding: 14px; border-radius: 12px; margin-bottom: 8px; font-size: 16px; }
 .menu-item .ico { font-size: 22px; }
 .menu-item .flecha { margin-left: auto; color: var(--suave); }
+.menu-item .der { margin-left: auto; }
+.menu-item .flecha.pegada { margin-left: 0; }
+.menu-item.solo { box-shadow: 0 1px 2px rgba(0,0,0,.05); margin-bottom: 12px; }
+.menu-grupo { background: #fff; border-radius: var(--radio); overflow: hidden; margin-bottom: 14px; }
+.menu-grupo .menu-item { border-radius: 0; margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--borde); }
+.menu-grupo .menu-item:last-child { border-bottom: none; }
 
 .lote-fila { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .lote-fila input { padding: 10px; flex: 1 1 0; }
@@ -289,12 +296,13 @@ main {
 /* ---------- Aviso flotante ---------- */
 .aviso {
   position: absolute; left: 50%; z-index: 60; transform: translate(-50%, 20px);
-  bottom: calc(var(--tabbar-h) + var(--tab-pie) + 90px);
+  bottom: calc(var(--tabbar-h) + var(--tab-pie) + 44px);
   background: #111827; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 15px;
   opacity: 0; pointer-events: none; transition: all .2s; max-width: 90vw; text-align: center;
 }
 .aviso.visible { opacity: 1; transform: translate(-50%, 0); }
-.aviso.con-accion { display: flex; align-items: center; gap: 14px; pointer-events: auto; text-align: left; padding: 8px 8px 8px 16px; width: max-content; }
+.aviso.con-accion { display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px 8px 8px 16px; width: max-content; }
+.aviso.con-accion.visible { pointer-events: auto; } /* invisible = no se puede tocar */
 .aviso .deshacer { background: var(--oro); color: #1f2937; font-weight: 700; padding: 8px 12px; border-radius: 9px; flex: none; }
 
 /* ---------- Menú de opciones (hoja de acción) ---------- */
@@ -305,7 +313,7 @@ main {
 /* ---------- Tablero «Hoy» ---------- */
 .fecha-hoy { font-size: 14px; font-weight: 700; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; margin: 2px 2px 10px; }
 .proxima { background: #fff; border-radius: var(--radio); padding: 14px; margin-bottom: 12px; border-left: 5px solid var(--azul); box-shadow: 0 1px 3px rgba(0,0,0,.07); }
-.proxima .etq { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--azul); }
+.proxima .etq { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--azul); }
 .proxima .cuando { font-size: 30px; font-weight: 800; line-height: 1.15; }
 .proxima .quien { font-size: 17px; font-weight: 700; margin-top: 2px; overflow-wrap: anywhere; }
 .proxima .quien span { font-weight: 500; color: var(--suave); }
@@ -317,7 +325,7 @@ main {
 .tile .l { font-size: 13px; color: var(--suave); }
 .tile:active, .rapidos button:active { transform: scale(.97); }
 .rapidos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
-.rapidos button { background: var(--azul-claro); color: var(--azul); border-radius: 14px; padding: 10px 2px 8px; font-size: 11.5px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 4px; line-height: 1.15; }
+.rapidos button { background: var(--azul-claro); color: var(--azul); border-radius: 14px; padding: 10px 2px 8px; font-size: 13px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 4px; line-height: 1.15; }
 .rapidos button span { font-size: 22px; }
 .ventas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ventas .val { font-size: 22px; font-weight: 800; }
@@ -337,3 +345,54 @@ main {
 .parada { display: flex; align-items: center; gap: 8px; background: #fff; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
 .parada .btn.primario.chico { min-width: 44px; font-size: 18px; }
 .contador button.mas5 { width: auto; padding: 0 10px; border-radius: 21px; font-size: 15px; }
+.proxima .cuando.con-fecha { font-size: 22px; }
+.proxima .cobrar, .proxima .verde { white-space: nowrap; }
+
+/* ---------- Qué hacer ahora, citas ---------- */
+.tareas h2 { display: flex; align-items: center; gap: 8px; }
+.tareas .cuenta { background: var(--oro); color: #14432a; border-radius: 12px; font-size: 13px; padding: 1px 9px; }
+.tarea { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--borde); }
+.tarea b { display: block; font-size: 16px; overflow-wrap: anywhere; }
+.tarea span { display: block; font-size: 14px; color: var(--suave); }
+.tarea.urgente span { color: var(--rojo); font-weight: 600; }
+.tarea .btn { flex: none; min-width: 92px; min-height: 40px; }
+.tareas > .btn.ancho { margin-top: 8px; }
+.al-dia { background: var(--azul-claro); color: var(--azul); font-weight: 600; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+.btn.fijar { margin-top: 6px; }
+.cita-dia { background: #fff; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.cita-tit { font-size: 15px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.cita-horas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.cita-horas button { min-height: 42px; border-radius: 10px; background: var(--azul-claro); color: var(--azul); font-weight: 700; font-size: 15px; }
+.cita-horas button.ocupada { background: #f3f4f6; color: #4b5563; }
+.cita-horas button.on { background: var(--azul); color: #fff; }
+.otra-cita { margin-top: 14px; }
+.alerta.version { display: block; width: 100%; text-align: left; font: inherit; }
+/* ---------- Pagos a cuenta, ganancia ---------- */
+.abono { padding: 6px 0; color: var(--suave); }
+.abono .quitar { color: var(--rojo); font-weight: 700; min-width: 36px; min-height: 36px; margin: -8px -10px -8px 0; }
+.enlace { color: var(--azul); font-weight: 700; text-decoration: underline; padding: 6px 2px; }
+
+/* ---------- Formulario de pedido: fichas de pines, partes plegables y pie fijo ---------- */
+.datos-cliente { align-items: flex-end; }
+.fichas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+.pin-fila.ficha { flex-wrap: wrap; margin: 0; padding: 9px 10px; gap: 6px; min-height: 58px; cursor: pointer; border: 2px solid transparent; user-select: none; -webkit-user-select: none; }
+.pin-fila.ficha .nombre { font-weight: 600; font-size: 15px; line-height: 1.2; }
+.pin-fila.ficha .nombre small { font-weight: 400; margin-top: 2px; }
+.ficha .mas0 { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--azul-claro); color: var(--azul); font-size: 20px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.ficha .contador { display: none; width: 100%; justify-content: space-between; }
+.ficha.con { border-color: var(--azul); }
+.ficha.con .mas0 { display: none; }
+.ficha.con .contador { display: flex; }
+.plegable { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; text-align: left; background: #fff; border-radius: 12px; padding: 10px 12px; overflow-wrap: anywhere; }
+.plegable b { color: var(--azul); flex: none; }
+.plegable small { display: block; color: var(--suave); font-size: 13px; }
+.opciones-mas { margin-top: 14px; }
+.hoja-pie { flex: none; display: flex; align-items: center; gap: 12px; background: #fff; border-top: 1px solid var(--borde); padding: 10px 16px calc(env(safe-area-inset-bottom) + 10px); }
+.hoja-pie .grande { font-size: 22px; font-weight: 800; }
+.hoja-pie .detalle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoja-pie .btn { flex: none; min-height: 48px; padding: 12px 22px; font-size: 16px; }
+#hoja-cuerpo.con-pie { padding-bottom: 18px; }
+/* Con el teclado abierto se esconde el pie y «Guardar» pasa a la cabecera */
+.hoja.teclado .hoja-pie { display: none; }
+.hoja:not(.teclado) .solo-teclado { visibility: hidden; }
+.ico-msg { display: block; width: 22px; height: 22px; }

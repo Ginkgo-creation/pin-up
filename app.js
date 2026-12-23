@@ -24,14 +24,20 @@
   const MENSAJES_BASE = {
     propuesta: '¡Hola {cliente}! 😊 Gracias por tu pedido de pines:\n{pines}\nTotal: {total}\n\n¿Cuándo te queda bien la entrega? Tengo estos horarios disponibles:\n{horarios}\n\nRespóndeme con el que prefieras 🙌',
     confirmacion: '¡Hola {cliente}! ✅ Te confirmo la entrega de tus pines:\n📅 {fecha}\n🕒 {hora}\n📍 {lugar}\n\n{pines}\nTotal: {total}\n{estado_pago}\n\n¡Nos vemos!',
-    recordatorio: '¡Hola {cliente}! 👋 Te recuerdo que hoy nos vemos a las {hora} en {lugar} para entregarte tus pines 📌\n{pines}\n{estado_pago}',
-    cobro: '¡Hola {cliente}! 😊 Te escribo por el pago de tus pines:\n{pines}\nTotal: {total}\n\n¿Me confirmas cuándo puedes realizar el pago? ¡Gracias!'
+    recordatorio: '¡Hola {cliente}! 👋 Te recuerdo que {cuando} nos vemos a las {hora} en {lugar} para entregarte tus pines 📌\n{pines}\n{estado_pago}',
+    cobro: '¡Hola {cliente}! 😊 Te escribo por el pago de tus pines:\n{pines}\nTotal: {total}\nFalta pagar: {saldo}\n\n¿Me confirmas cuándo puedes realizar el pago? ¡Gracias!',
+    catalogo: '¡Hola! 😊 Estos son los pines que tengo disponibles:\n\n{lista}\n\n¿Cuáles te gustaría? 🙌',
+    compra: '¡Hola! 👋 Quisiera hacer este pedido:\n\n{lista}\n\nTotal: {total}\n\n¿Lo tienes disponible? ¡Gracias! 🙌'
   };
+  const RECORDATORIO_ANTERIOR = MENSAJES_BASE.recordatorio.replace('{cuando}', 'hoy'); // texto original de las primeras versiones
+  const COBRO_ANTERIOR = MENSAJES_BASE.cobro.replace('\nFalta pagar: {saldo}', '');
   const NOMBRES_MENSAJES = {
     propuesta: 'Proponer horarios',
     confirmacion: 'Confirmar la entrega',
-    recordatorio: 'Recordatorio del día',
-    cobro: 'Recordar el pago'
+    recordatorio: 'Recordatorio',
+    cobro: 'Recordar el pago',
+    catalogo: 'Lista de pines disponibles',
+    compra: 'Pedido a mi proveedor'
   };
 
   // Dibujos del tema (perrito, balón, huella)
@@ -50,6 +56,7 @@
     <circle cx="60" cy="100" r="7.5" fill="#f2b705"/><circle cx="60" cy="100" r="4.6" fill="#fff"/>
     <path d="M60 97.4l2.4 1.8-.9 2.9h-3l-.9-2.9Z" fill="#14432a"/>
   </svg>`;
+  const SVG_MENSAJE = '<svg class="ico-msg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9h8M8 12.5h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   const SVG_BALON = `<svg class="ico-tema" viewBox="-12 -12 24 24" aria-hidden="true"><g stroke="#1b6b3a" stroke-linecap="round" fill="none">
     <circle r="10.5" stroke-width="1.6"/><path d="M0-4.3 4.1-1.3 2.5 3.5h-5L-4.1-1.3Z" fill="#1b6b3a" stroke-width="1"/>
     <path d="M0-4.3V-10.4M4.1-1.3 9.9-3.2M2.5 3.5 6.1 8.4M-2.5 3.5-6.1 8.4M-4.1-1.3-9.9-3.2" stroke-width="1.4"/></g></svg>`;
@@ -81,14 +88,22 @@
   function nombreEstado(id) { const e = ESTADOS.find((x) => x.id === id); return e ? e.nombre : id; }
 
   /* Mensaje flotante. Con «deshacer», muestra un botón «Deshacer» durante 6 segundos. */
-  function aviso(msg, deshacer) {
+  function aviso(msg, deshacer, etiqueta) {
     const a = $('#aviso');
-    a.innerHTML = `<span>${h(msg)}</span>` + (deshacer ? '<button type="button" class="deshacer">Deshacer</button>' : '');
+    a.innerHTML = `<span>${h(msg)}</span>` + (deshacer ? `<button type="button" class="deshacer">${h(etiqueta || 'Deshacer')}</button>` : '');
     a.classList.toggle('con-accion', !!deshacer);
     if (deshacer) a.querySelector('.deshacer').onclick = () => { a.classList.remove('visible'); deshacer(); };
     a.classList.add('visible');
     clearTimeout(aviso.t);
     aviso.t = setTimeout(() => a.classList.remove('visible'), deshacer ? 6000 : 2600);
+  }
+
+  /* «Deshacer» vuelve a una foto anterior de los datos: en cuanto se guarda otro cambio, deja de ofrecerse. */
+  function quitarDeshacer() {
+    const a = $('#aviso');
+    if (!a.classList.contains('con-accion')) return;
+    a.classList.remove('visible', 'con-accion');
+    a.innerHTML = '';
   }
 
   /* Ejecuta un cambio rápido y ofrece «Deshacer» (vuelve exactamente al estado anterior). */
@@ -118,6 +133,7 @@
       lugares: [],
       disponibilidad: [],
       pedidos: [],
+      compra: null, // último pedido al proveedor que todavía no llegó: { f, items }
       ajustes: { moneda: 'Bs', repartidorNombre: '', repartidorTelefono: '', ultimoRespaldo: null, importadoExcel: false },
       mensajes: Object.assign({}, MENSAJES_BASE)
     };
@@ -128,14 +144,23 @@
     for (const k of Object.keys(v)) if (d[k] === undefined) d[k] = v[k];
     d.ajustes = Object.assign({}, v.ajustes, d.ajustes);
     d.mensajes = Object.assign({}, MENSAJES_BASE, d.mensajes);
+    if (d.mensajes.recordatorio === RECORDATORIO_ANTERIOR) d.mensajes.recordatorio = MENSAJES_BASE.recordatorio;
+    if (d.mensajes.cobro === COBRO_ANTERIOR) d.mensajes.cobro = MENSAJES_BASE.cobro;
     d.pedidos.forEach((p) => { if (!p.items) p.items = {}; });
     return d;
   }
+  let datosDanados = false;
   function cargar() {
-    try { const t = localStorage.getItem(CLAVE); if (t) return normalizar(JSON.parse(t)); } catch (e) { /* datos dañados */ }
+    const t = localStorage.getItem(CLAVE);
+    try { if (t) return normalizar(JSON.parse(t)); }
+    catch (e) { // ilegibles: se guarda una copia aparte antes de empezar de cero
+      datosDanados = true;
+      try { localStorage.setItem(CLAVE + '.danado', t); } catch (e2) { /* sin espacio */ }
+    }
     return normalizar(null);
   }
   function guardar() {
+    quitarDeshacer();
     try { localStorage.setItem(CLAVE, JSON.stringify(D)); }
     catch (e) { alert('No se pudo guardar en el teléfono: ' + e.message); }
   }
@@ -148,7 +173,13 @@
     rutaDia: hoyISO(),    // día mostrado en «Ruta del día»
     ronda: null,          // recordatorios uno por uno: { ids, i }
     recibir: {},          // cantidades de la recepción de mercadería
-    buscaCliente: ''
+    buscaCliente: '',
+    buscaPin: '',         // filtro de pines en el formulario de pedido
+    ordenPines: null,     // orden de los pines, fijado al abrir el formulario
+    comprar: {},          // cantidades cambiadas a mano en «Qué comprar»
+    comprarDias: 30,
+    masCitas: false,      // mostrar todos los horarios
+    masTareas: false      // mostrar todas las tareas
   };
 
   const pin = (id) => D.pines.find((x) => x.id === id);
@@ -214,12 +245,57 @@
     return { cantidad, lineas, calculado: total, total: especial ? Number(p.precioEspecial) : total, especial, sinPrecio: sinPrecio && !especial };
   }
 
+  /* Costo de un pin: el suyo o, si no tiene, el de su categoría. null = no indicado. */
+  function costoPin(pid) {
+    const pn = pin(pid);
+    if (!pn) return null;
+    if (num(pn.costo) > 0) return num(pn.costo);
+    const c = cat(pn.categoriaId);
+    return c && num(c.costo) > 0 ? num(c.costo) : null;
+  }
+  /* Al entregar se guarda el costo de ese día: si después cambia, las ventas pasadas no se alteran. */
+  function fijarCostos(p) {
+    const antes = p.costos || {};
+    delete p.costos;
+    if (p.estado !== 'entregado') return;
+    const costos = {};
+    Object.entries(p.items).forEach(([id, q]) => { const c = antes[id] || costoPin(id); if (q > 0 && c) costos[id] = c; });
+    if (Object.keys(costos).length) p.costos = costos;
+  }
+  /* Ganancia de unas ventas. Las que tienen algún pin sin costo (o no tienen precio) no se cuentan, para no inflarla. */
+  function ganancia(ps) {
+    let bs = 0, n = 0;
+    const sinCosto = new Set();
+    for (const p of ps) {
+      let costo = 0, completo = totalPedido(p) > 0;
+      for (const [id, q] of Object.entries(p.items)) {
+        if (!(q > 0)) continue;
+        const c = (p.costos && p.costos[id]) || costoPin(id);
+        if (c) costo += c * q; else { completo = false; sinCosto.add(id); }
+      }
+      if (completo) { bs += totalPedido(p) - costo; n++; }
+    }
+    return { bs: Math.round(bs * 100) / 100, n, sinCosto };
+  }
+
   const congelado = (p) => p.estado === 'entregado' || p.pagado;
   function totalPedido(p) {
     const c = calcular(p);
     if (c.especial) return c.total;
     if (congelado(p) && p.totalGuardado > 0) return p.totalGuardado;
     return c.total;
+  }
+
+  /* Pagos a cuenta: p.abonos = [{ f: día, m: monto }]. «Pagado» = no debe nada más. */
+  const abonado = (p) => (p.abonos || []).reduce((t, a) => t + num(a.m), 0);
+  const saldo = (p) => (p.pagado ? 0 : Math.max(0, Math.round((totalPedido(p) - abonado(p)) * 100) / 100));
+  const textoPago = (p) => (p.pagado ? '✓ Pagado' : 'Cobrar ' + dinero(saldo(p)));
+  function marcarPagado(p) {
+    if (p.pagado) return;
+    const antes = congelado(p);
+    p.pagado = true;
+    p.pagadoEn = hoyISO();
+    if (!antes) p.totalGuardado = calcular(p).calculado;
   }
 
   function listaPines(p, sep, prefijo) {
@@ -252,8 +328,16 @@
       delete p.sinStock;
     }
     if (nuevo === 'entregado' && !p.stockDescontado && !p.sinStock) { moverStock(p, -1); p.stockDescontado = true; }
+    if (nuevo !== 'entregado') delete p.entregadoEn;
+    else if (p.estado !== 'entregado') p.entregadoEn = hoyISO();
     p.estado = nuevo;
+    fijarCostos(p);
     if (!antes && congelado(p)) p.totalGuardado = calcular(p).calculado;
+  }
+  /* Día en que cuenta la venta: la fecha prevista o, si no había o se entregó antes, el día de la entrega. */
+  function fechaVenta(p) {
+    if (p.fecha && (!p.entregadoEn || p.fecha <= p.entregadoEn)) return p.fecha;
+    return p.entregadoEn || p.pagadoEn || '';
   }
   function faltantes() {
     return pinesVisibles().map((pn) => ({ pn, d: disponible(pn.id) })).filter((x) => x.d < 0);
@@ -279,11 +363,13 @@
     const vars = {
       cliente: p.cliente || '',
       fecha: p.fecha ? fechaLarga(p.fecha) : '(por definir)',
+      cuando: !p.fecha ? '(día por definir)' : p.fecha === hoyISO() ? 'hoy' : p.fecha === sumarDias(hoyISO(), 1) ? 'mañana' : 'el ' + fechaLarga(p.fecha).toLowerCase(),
       hora: p.hora || '(por definir)',
       lugar: lug ? lug.nombre : '(por definir)',
       pines: listaPines(p, '\n', '• '),
       total: dinero(tot),
-      estado_pago: p.pagado ? 'Ya está pagado ✅' : 'A pagar en la entrega: ' + dinero(tot),
+      estado_pago: p.pagado ? 'Ya está pagado ✅' : (abonado(p) > 0 ? 'Pagaste a cuenta: ' + dinero(abonado(p)) + '\n' : '') + 'A pagar en la entrega: ' + dinero(saldo(p)),
+      saldo: dinero(saldo(p)),
       horarios: (extra && extra.horarios) || ''
     };
     return plantilla.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
@@ -308,6 +394,177 @@
   function textoHorario(x) {
     const l = lugar(x.lugarId);
     return '• ' + fechaLarga(x.fecha) + ', de ' + x.desde + ' a ' + x.hasta + (l ? ' en ' + l.nombre : '');
+  }
+
+  // =====================================================================
+  // Citas: horarios habituales convertidos en botones
+  // =====================================================================
+  const aMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const deMin = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
+  /* Horas posibles de un horario: cada 30 min (cada hora si dura más de 4 h), sin las que ya pasaron. */
+  function horasDe(x) {
+    const ini = aMin(x.desde), fin = aMin(x.hasta), paso = fin - ini > 240 ? 60 : 30;
+    const ahora = new Date();
+    const minimo = x.fecha === hoyISO() ? ahora.getHours() * 60 + ahora.getMinutes() : -1;
+    const res = [];
+    for (let m = ini; m < fin; m += paso) if (m > minimo) res.push(deMin(m));
+    return res;
+  }
+  /* Botones de horario. «sel» = cita actual { fecha, hora, lugarId }; «propio» = pedido que no cuenta como ocupado. */
+  function htmlCitas(sel, propio, dias) {
+    const todos = proximosHorarios(14).map((x) => ({ x, horas: horasDe(x) })).filter((g) => g.horas.length);
+    if (!todos.length) return '<p class="peq suave">Guarda tus horarios en <b>Más → Mis horarios disponibles</b> y aquí podrás elegir la cita con un toque.</p>';
+    const visibles = ui.masCitas ? todos : todos.slice(0, dias || 4);
+    let hayOcupadas = false;
+    const html = visibles.map(({ x, horas }) => {
+      const l = lugar(x.lugarId);
+      return '<div class="cita-dia"><div class="cita-tit"><b>' + (x.fecha === hoyISO() ? 'Hoy' : fechaCorta(x.fecha)) + '</b> · ' + h(l ? l.nombre : 'sin lugar') + '</div><div class="cita-horas">' +
+        horas.map((hr) => {
+          const n = D.pedidos.filter((p) => activo(p) && p.id !== propio && p.fecha === x.fecha && p.hora === hr).length;
+          if (n) hayOcupadas = true;
+          const on = sel && sel.fecha === x.fecha && sel.hora === hr && sel.lugarId === x.lugarId;
+          return '<button type="button" class="' + (on ? 'on' : n ? 'ocupada' : '') + '" data-accion="cita-elegir" data-valor="' + x.fecha + '|' + hr + '|' + h(x.lugarId) + '">' + hr + (n ? ' <small>(' + n + ')</small>' : '') + '</button>';
+        }).join('') + '</div></div>';
+    }).join('');
+    return html + (hayOcupadas ? '<p class="peq suave">(1) = ya tienes una entrega a esa hora.</p>' : '') +
+      (todos.length > visibles.length ? '<button type="button" class="btn chico" data-accion="citas-mas">Ver más horarios</button>' : '');
+  }
+
+  // =====================================================================
+  // Mensajes ya enviados (se anotan al tocar «WhatsApp» o «Copiar el texto»)
+  // =====================================================================
+  const citaDe = (p) => (p.fecha || '') + '|' + (p.hora || '') + '|' + (p.lugarId || '');
+  const citaCompleta = (p) => !!(p.fecha && p.hora && p.lugarId);
+  function anotarMensaje(id, tipo) {
+    const p = pedido(id);
+    if (!p || !tipo) return;
+    p.avisos = Object.assign({}, p.avisos, { [tipo]: { t: new Date().toISOString(), cita: citaDe(p) } });
+    guardar();
+  }
+  /* Fecha (ISO) del último mensaje de ese tipo. Confirmación y recordatorio dejan de valer si cambió la cita. */
+  function mensajeEnviado(p, tipo) {
+    const a = p.avisos && p.avisos[tipo];
+    if (!a || ((tipo === 'confirmacion' || tipo === 'recordatorio') && a.cita !== citaDe(p))) return '';
+    return iso(new Date(a.t));
+  }
+  const enviadoHaceMenosDe = (p, tipo, dias) => { const f = mensajeEnviado(p, tipo); return !!f && f > sumarDias(hoyISO(), -dias); };
+
+  // =====================================================================
+  // «Qué hacer ahora»
+  // =====================================================================
+  function tareas(excluir) {
+    const hoy = hoyISO(), manana = sumarDias(hoy, 1);
+    const ahora = deMin(new Date().getHours() * 60 + new Date().getMinutes());
+    const res = [];
+    const poner = (p, orden, texto, boton, accion, tipo) => res.push({ p, orden, texto, boton, accion, tipo });
+    for (const p of D.pedidos) {
+      if (p.estado === 'cancelado') continue;
+      if (p.estado === 'entregado') {
+        const f = fechaVenta(p);
+        if (!p.pagado && saldo(p) > 0 && f < hoy && !enviadoHaceMenosDe(p, 'cobro', 3)) poner(p, 5, 'Debe ' + dinero(saldo(p)) + (f ? ' desde el ' + fechaCorta(f) : ''), 'Cobrar', 'mensaje', 'cobro');
+        continue;
+      }
+      if (p.fecha && p.fecha < hoy) { poner(p, 1, 'Entrega atrasada (' + fechaCorta(p.fecha) + ')', 'Resolver', 'tarea-ver', ''); continue; }
+      if (p.id === excluir) continue;
+      if (!citaCompleta(p)) {
+        const urge = p.fecha && p.fecha <= manana;
+        if (!urge && enviadoHaceMenosDe(p, 'propuesta', 2)) continue; // esperando la respuesta del cliente
+        const env = mensajeEnviado(p, 'propuesta');
+        const texto = env && !p.fecha ? 'Sin respuesta desde el ' + fechaCorta(env) : !p.fecha ? 'Falta fijar la fecha' : (!p.hora ? 'Falta la hora' : 'Falta el lugar') + ' (' + fechaCorta(p.fecha) + ')';
+        if (!p.fecha && !env && D.disponibilidad.length) poner(p, 3, texto, 'Proponer', 'mensaje', 'propuesta');
+        else poner(p, urge ? 2 : 3, texto, 'Fijar', 'cita', 'propuesta');
+        continue;
+      }
+      const cita = (p.fecha === hoy ? 'Hoy' : p.fecha === manana ? 'Mañana' : fechaCorta(p.fecha)) + ' ' + p.hora;
+      if (p.fecha === hoy) {
+        if (p.hora > ahora && !mensajeEnviado(p, 'recordatorio') && mensajeEnviado(p, 'confirmacion') !== hoy) poner(p, 2, cita + ': falta recordárselo', 'Recordar', 'mensaje', 'recordatorio');
+      } else if (!mensajeEnviado(p, 'confirmacion') && !mensajeEnviado(p, 'recordatorio')) poner(p, 4, cita + ': falta confirmar', 'Confirmar', 'mensaje', 'confirmacion');
+    }
+    const clave = (x) => (x.p.fecha || '9999') + (x.p.hora || '99');
+    return res.sort((a, b) => a.orden - b.orden || clave(a).localeCompare(clave(b)));
+  }
+  function htmlTareas(excluir) {
+    const ts = tareas(excluir);
+    if (!ts.length) return D.pedidos.some(activo) ? '<div class="al-dia">✓ Todo al día</div>' : '';
+    const vis = ui.masTareas || ts.length <= 5 ? ts : ts.slice(0, 4);
+    return '<div class="carta tareas"><h2>Qué hacer ahora <span class="cuenta">' + ts.length + '</span></h2>' + vis.map((t) => '<div class="tarea' + (t.orden === 1 ? ' urgente' : '') + '">' +
+      '<div class="crece" data-accion="tarea-ver" data-id="' + t.p.id + '" data-valor="' + t.tipo + '"><b>' + h(t.p.cliente) + '</b><span>' + h(t.texto) + '</span></div>' +
+      '<button class="btn primario chico" data-accion="' + t.accion + '" data-id="' + t.p.id + '" data-valor="' + t.tipo + '">' + t.boton + '</button></div>').join('') +
+      (ts.length > vis.length ? '<button class="btn chico ancho" data-accion="tareas-mas">Ver las ' + ts.length + ' tareas</button>' : '') + '</div>';
+  }
+
+  /* Pines con stock libre y sus precios, para responder «¿qué tienes disponible?». */
+  function textoDisponibles() {
+    const partes = [];
+    for (const c of D.categorias.concat([{ id: '?', nombre: 'Otros' }])) {
+      const ps = pinesVisibles().filter((pn) => (cat(pn.categoriaId) ? pn.categoriaId : '?') === c.id && disponible(pn.id) > 0);
+      if (!ps.length) continue;
+      const precios = [];
+      if (num(c.precioUnidad) > 0) precios.push(dinero(num(c.precioUnidad)) + ' c/u');
+      (c.lotes || []).filter((l) => num(l.cantidad) > 0 && num(l.precio) > 0).sort((a, b) => a.cantidad - b.cantidad).forEach((l) => precios.push(l.cantidad + ' por ' + dinero(num(l.precio))));
+      partes.push('📌 ' + c.nombre + (precios.length ? ' (' + precios.join(' · ') + ')' : '') + '\n' + ps.map((pn) => '• ' + pn.nombre).join('\n'));
+    }
+    return partes.join('\n\n');
+  }
+
+  // =====================================================================
+  // Qué comprar: pedidos pendientes + ventas recientes − stock − lo que ya viene en camino
+  // =====================================================================
+  const enCamino = (pid) => (D.compra && D.compra.items[pid]) || 0;
+  function vendidosDesde(dias) {
+    const v = {};
+    if (dias > 0) D.pedidos.forEach((p) => { if (p.estado === 'entregado' && fechaVenta(p) > sumarDias(hoyISO(), -dias)) Object.entries(p.items).forEach(([id, q]) => { v[id] = (v[id] || 0) + q; }); });
+    return v;
+  }
+  function sugerenciasCompra() {
+    const v = vendidosDesde(ui.comprarDias);
+    return pinesVisibles().map((pn) => {
+      const r = reservado(pn.id), vend = v[pn.id] || 0, camino = enCamino(pn.id);
+      return { pn, r, vend, camino, sug: Math.max(0, r + vend - (pn.stock || 0) - camino) };
+    }).sort((a, b) => b.sug - a.sug);
+  }
+  /* Cantidades finales: lo sugerido, salvo lo que ella cambió a mano. */
+  function cantidadesCompra() {
+    const items = {};
+    sugerenciasCompra().forEach((x) => { const q = ui.comprar[x.pn.id] !== undefined ? ui.comprar[x.pn.id] : x.sug; if (q > 0) items[x.pn.id] = q; });
+    return items;
+  }
+  const sumaItems = (items) => Object.values(items).reduce((a, b) => a + b, 0);
+  function abrirComprar(conservar) {
+    if (conservar !== true) ui.comprar = {};
+    abrirHoja({
+      titulo: 'Qué comprar',
+      render: () => {
+        if (!pinesVisibles().length) return '<div class="alerta">Todavía no hay pines. Agrégalos en el catálogo.</div>';
+        const sugs = sugerenciasCompra(), items = cantidadesCompra(), n = sumaItems(items);
+        let html = '<p class="suave peq">Lo necesario para tus pedidos pendientes y para vender lo mismo que en los últimos días, sin contar lo que ya tienes. Puedes cambiar las cantidades.</p>' +
+          '<div class="chips">' + [[0, 'Solo pedidos'], [15, '15 días de venta'], [30, '30 días']].map(([d, t]) => '<button class="' + (ui.comprarDias === d ? 'on' : '') + '" data-accion="comprar-dias" data-valor="' + d + '">' + t + '</button>').join('') + '</div>';
+        if (D.compra) html += '<div class="alerta">🚚 Ya pediste ' + sumaItems(D.compra.items) + ' pines el ' + fechaCorta(D.compra.f) + ': están descontados de esta lista.<div class="grupo-btn"><button class="btn chico" data-accion="compra-olvidar">Ya no los espero</button></div></div>';
+        const fila = (x) => {
+          const q = items[x.pn.id] || 0;
+          const det = ['Stock ' + (x.pn.stock || 0), x.r ? 'pedidos ' + x.r : '', x.vend ? 'vendidos ' + x.vend : '', x.camino ? 'en camino ' + x.camino : ''].filter(Boolean).join(' · ');
+          return '<div class="pin-fila"><div class="nombre">' + h(x.pn.nombre) + '<small>' + det + '</small></div><div class="contador"><button class="menos" data-accion="comprar-menos" data-id="' + x.pn.id + '">−</button><span class="n" id="cp-' + x.pn.id + '">' + q + '</span><button data-accion="comprar-mas" data-id="' + x.pn.id + '">+</button></div></div>';
+        };
+        const si = sugs.filter((x) => x.sug > 0), no = sugs.filter((x) => !x.sug);
+        html += si.length ? '<div class="cat-titulo">Te conviene comprar</div>' + si.map(fila).join('') : '<div class="al-dia">✓ Tienes stock suficiente</div>';
+        if (no.length) html += '<div class="cat-titulo">Otros pines</div>' + no.map(fila).join('');
+        let costo = 0, sinCosto = 0;
+        Object.entries(items).forEach(([id, q]) => { const c = costoPin(id); if (c === null) sinCosto++; else costo += c * q; });
+        return html + '<div class="caja-total"><div class="fila entre"><span>' + n + ' pin' + (n === 1 ? '' : 'es') + '</span>' + (costo > 0 ? '<b>≈ ' + dinero(costo) + '</b>' : '') + '</div>' +
+          (costo > 0 && sinCosto ? '<div class="peq suave">Sin contar ' + sinCosto + ' pin' + (sinCosto > 1 ? 'es' : '') + ' sin costo indicado</div>' : '') + '</div>' +
+          '<div class="grupo-btn"><button class="btn primario ancho" data-accion="comprar-mensaje">Preparar la lista para mi proveedor</button></div>';
+      }
+    });
+  }
+  /* Al enviar o copiar la lista, esos pines quedan «en camino» hasta que llegan. */
+  function anotarCompra() {
+    const items = Object.assign({}, D.compra ? D.compra.items : {});
+    Object.entries(ui.msg.compra).forEach(([id, q]) => { items[id] = (items[id] || 0) + q; });
+    D.compra = { f: hoyISO(), items };
+    ui.msg.compra = null; // enviar y copiar la misma lista no la cuenta dos veces
+    ui.comprar = {};
+    guardar();
   }
 
   /* Copia un texto para pegarlo en Messenger (Marketplace) u otra app. */
@@ -337,8 +594,8 @@
     if (!p) return;
     const yaPagado = p.pagado;
     conDeshacer(p.cliente + (yaPagado ? ': entregado ✓' : ': entregado y cobrado ✓'), () => {
-      if (!p.pagado) { p.pagado = true; p.pagadoEn = hoyISO(); }
-      cambiarEstado(p, 'entregado');
+      cambiarEstado(p, 'entregado'); // antes de marcar el pago: aquí queda fijado el precio de hoy
+      marcarPagado(p);
     });
   }
 
@@ -368,9 +625,18 @@
   function clientes() {
     const mapa = new Map();
     const ordenados = D.pedidos.slice().sort((a, b) => ((a.fecha || '') + (a.creado || '')).localeCompare((b.fecha || '') + (b.creado || '')));
+    // Mismo nombre con teléfonos distintos = clientes distintos
+    const tel8 = (t) => String(t || '').replace(/\D/g, '').slice(-8);
+    const tels = new Map();
     for (const p of ordenados) {
-      const k = sinAcentos(p.cliente);
-      if (!k) continue;
+      const n = sinAcentos(p.cliente);
+      if (!tels.has(n)) tels.set(n, new Set());
+      if (tel8(p.telefono)) tels.get(n).add(tel8(p.telefono));
+    }
+    for (const p of ordenados) {
+      const n = sinAcentos(p.cliente);
+      if (!n) continue;
+      const k = tels.get(n).size > 1 ? n + '|' + tel8(p.telefono) : n;
       if (!mapa.has(k)) mapa.set(k, { clave: k, nombre: p.cliente.trim(), telefono: '', lugarId: '', pedidos: [], total: 0, ultima: '' });
       const c = mapa.get(k);
       c.nombre = p.cliente.trim();
@@ -386,7 +652,7 @@
     const q = sinAcentos(texto);
     if (!q) return [];
     const qd = String(texto).replace(/\D/g, '');
-    return clientes().filter((c) => c.clave.includes(q) || (qd.length >= 3 && c.telefono.replace(/\D/g, '').includes(qd))).slice(0, max || 50);
+    return clientes().filter((c) => sinAcentos(c.nombre).includes(q) || (qd.length >= 3 && c.telefono.replace(/\D/g, '').includes(qd))).slice(0, max || 50);
   }
 
   // =====================================================================
@@ -404,34 +670,108 @@
     return null;
   }
 
+  const MESES_SIN = MESES.concat('setiembre');
+  /* Día escrito en un mensaje (texto sin acentos): «25/12», «25 de diciembre», «el día 25», «mañana», «viernes»… */
+  function leerDia(txt) {
+    const hoy = hoyISO(), anio = Number(hoy.slice(0, 4));
+    const fechaValida = (y, m, d) => { const x = new Date(y, m, d); return x.getMonth() === m && x.getDate() === d ? iso(x) : ''; };
+    // Sin año: la próxima vez que cae ese día, si no está demasiado lejos (si no, será otra cosa)
+    const cercana = (d, m) => [fechaValida(anio, m, d), fechaValida(anio + 1, m, d)].find((x) => x && x >= hoy && x <= sumarDias(hoy, 90)) || '';
+    let m = txt.match(/(?:^|[^\d/])((\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?)(?![\d/])/);
+    if (m) {
+      const f = m[4] ? fechaValida(Number(m[4].length === 2 ? '20' + m[4] : m[4]), Number(m[3]) - 1, Number(m[2])) : cercana(Number(m[2]), Number(m[3]) - 1);
+      if (f >= hoy) return { fecha: f, trozo: m[1] };
+    }
+    const re = new RegExp('(\\S+\\s+)?\\b((\\d{1,2}) de (' + MESES_SIN.join('|') + '))\\b', 'g');
+    while ((m = re.exec(txt))) {
+      if (/^(av|avenida|calle|plaza|plazuela|la|en|parada|barrio|zona|mercado)\.?\s*$/.test(m[1] || '')) continue; // «avenida 6 de agosto»
+      const f = cercana(Number(m[3]), Math.min(MESES_SIN.indexOf(m[4]), 12) === 12 ? 8 : MESES_SIN.indexOf(m[4]));
+      if (f) return { fecha: f, trozo: m[2] };
+    }
+    if ((m = txt.match(/\bdia (\d{1,2})\b/))) {
+      for (let i = 0; i < 31; i++) { const f = sumarDias(hoy, i); if (Number(f.slice(8)) === Number(m[1])) return { fecha: f, trozo: m[0] }; }
+    }
+    if (/pasado manana/.test(txt)) return { fecha: sumarDias(hoy, 2) };
+    if (/\bhoy\b/.test(txt)) return { fecha: hoy };
+    if ((txt.match(/\bmanana\b/g) || []).length > (txt.match(/\bla manana\b/g) || []).length) return { fecha: sumarDias(hoy, 1) }; // «mañana», pero no «en la mañana»
+    const d = DIAS_SIN.findIndex((x) => new RegExp('\\b' + x + '\\b').test(txt));
+    if (d >= 0) return { fecha: sumarDias(hoy, (d - aFecha(hoy).getDay() + 7) % 7) };
+    return { fecha: '' };
+  }
+  /* Hora escrita en un mensaje: «16:30», «4:30pm», «4 pm», «a las 4 y media», «a las 9 de la noche», «a la 1»… */
+  function leerHoraTexto(txt) {
+    let m = txt.match(/\b(\d{1,2})[:h](\d{2})(?!\d)/) || txt.match(/\b(\d{1,2})()(?=\s*[ap]\.?\s?m\b)/) || txt.match(/\ba las? (\d{1,2})( y media| y cuarto)?(?![\d:])/);
+    if (!m) return /\b(al|a) medio ?dia\b/.test(txt) ? { hora: '12:00' } : { hora: '' };
+    let hh = Number(m[1]);
+    const mm = m[2] === ' y media' ? 30 : m[2] === ' y cuarto' ? 15 : Number(m[2] || 0);
+    const detras = txt.slice(m.index + m[0].length).match(/^\s*(?:([ap])\.?\s?m\b\.?|(?:de|en|por) la (manana|tarde|noche)\b)/);
+    const momento = detras && detras[2] ? detras[2] : /\b(en|por|de) la noche\b|\besta noche\b/.test(txt) ? 'noche' : /\b(en|por|de) la tarde\b|\besta tarde\b/.test(txt) ? 'tarde' : /\b(en|por|de) la manana\b/.test(txt) ? 'manana' : '';
+    if (detras && detras[1]) hh = hh % 12 + (detras[1] === 'p' && hh <= 12 ? 12 : 0) + (hh > 12 ? 12 : 0);
+    else if (momento === 'tarde' || momento === 'noche') { if (hh < 12) hh += 12; }
+    else if (!momento && hh >= 1 && hh <= 8 && m[1][0] !== '0') hh += 12; // «a las 4» = 16:00
+    if (hh > 23 || mm > 59) return { hora: '' };
+    return { hora: String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'), trozo: m[0] + (detras ? detras[0] : '') };
+  }
   function interpretarMensaje(texto) {
     const res = { items: {}, telefono: '', lugarId: '', fecha: '', hora: '', nombre: '', detalles: [] };
     const plano = sinAcentos(texto);
-    const toks = plano.replace(/[^a-z0-9ñ:+]+/g, ' ').split(' ').filter(Boolean);
+
+    // Lugar conocido. Se quita del texto para no leer «20 de Octubre» como fecha o como cantidad.
+    let resto = plano;
+    const palabras = plano.replace(/[^a-z0-9]+/g, ' ').split(' ');
+    for (const l of D.lugares) {
+      const clave = sinAcentos(l.nombre).replace(/\(.*\)/, '').trim();
+      if (!clave) continue;
+      const entero = plano.includes(clave);
+      if (entero || clave.split(' ').some((w) => w.length >= 6 && !MESES_SIN.includes(w) && palabras.includes(w))) {
+        res.lugarId = l.id;
+        if (entero) resto = resto.split(clave).join(' | ');
+        break;
+      }
+    }
+
+    // Día y hora: también se quitan, para que sus números no se tomen por cantidades
+    const quitar = (trozo) => { resto = resto.replace(trozo, ' | '); };
+    const f = leerDia(resto);
+    if (f.trozo) quitar(f.trozo);
+    const t = leerHoraTexto(resto);
+    if (t.trozo) quitar(t.trozo);
+    res.fecha = f.fecha;
+    res.hora = t.hora;
+
+    // «|» separa las partes de la frase (coma, línea nueva…) para no mezclar cantidades
+    const toks = resto.replace(/\b(pin|pins|pines)\s*:/g, '$1 | ').replace(/(\D):/g, '$1 ').replace(/:(\D|$)/g, ' $1')
+      .replace(/[,;\n]+/g, ' | ').replace(/[^a-z0-9:+|]+/g, ' ').split(' ').filter(Boolean);
     const usados = new Set();
     const menciones = {}; // pin → cantidades leídas (null = sin cantidad)
 
-    // Pines: por nombre completo o por una palabra significativa del nombre (ej. «Ronaldo»)
-    for (const pn of pinesVisibles()) {
-      const palabrasNombre = sinAcentos(pn.nombre).replace(/[^a-z0-9ñ]+/g, ' ').split(' ').filter(Boolean);
-      const variantes = [palabrasNombre].concat(palabrasNombre.filter((w) => w.length >= 4 && !PALABRAS_VACIAS.has(w)).map((w) => [w]));
-      for (const v of variantes) {
-        for (let i = 0; i + v.length <= toks.length; i++) {
-          let coincide = true;
-          for (let j = 0; j < v.length; j++) {
-            const t = toks[i + j], w = v[j];
-            if (!(t === w || t === w + 's' || t === w + 'es')) { coincide = false; break; }
-          }
-          if (!coincide || usados.has(i)) continue;
-          for (let j = 0; j < v.length; j++) usados.add(i + j);
-          const fin = i + v.length;
-          let q = leerCantidad(toks[i - 1]);
-          if (q === null && ['x', 'de'].includes(toks[i - 1])) q = leerCantidad(toks[i - 2]);
-          if (q === null) q = leerCantidad(toks[fin]);
-          if (q === null && toks[fin] === 'x') q = leerCantidad(toks[fin + 1]);
-          (menciones[pn.id] = menciones[pn.id] || []).push(q);
-        }
+    // Pines: primero los nombres completos (los más largos antes: «Messi Barcelona» gana a «Messi»)
+    // y después una sola palabra del nombre (ej. «Ronaldo»), si no la comparten varios pines
+    const nombres = pinesVisibles().map((pn) => ({ id: pn.id, v: sinAcentos(pn.nombre).replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean) })).filter((x) => x.v.length);
+    const veces = {};
+    nombres.forEach((x) => new Set(x.v).forEach((w) => { veces['_' + w] = (veces['_' + w] || 0) + 1; }));
+    const sueltas = [];
+    nombres.forEach((x) => { if (x.v.length > 1) x.v.forEach((w) => { if (w.length >= 4 && !PALABRAS_VACIAS.has(w) && veces['_' + w] === 1) sueltas.push({ id: x.id, v: [w] }); }); });
+    const hallados = [];
+    for (const { id, v } of nombres.sort((a, b) => b.v.length - a.v.length).concat(sueltas)) {
+      for (let i = 0; i + v.length <= toks.length; i++) {
+        if (!v.every((w, j) => !usados.has(i + j) && (toks[i + j] === w || toks[i + j] === w + 's' || toks[i + j] === w + 'es'))) continue;
+        v.forEach((w, j) => usados.add(i + j));
+        hallados.push({ id, i, fin: i + v.length });
       }
+    }
+    // Cantidades, en el orden del texto; cada número sirve para un solo pin
+    const RELLENO = new Set(['x', 'de', 'del', 'pin', 'pins', 'pines']);
+    const tomar = (k) => { const q = usados.has(k) ? null : leerCantidad(toks[k]); if (q !== null) usados.add(k); return q; };
+    for (const { id, i, fin } of hallados.sort((a, b) => a.i - b.i)) {
+      let k = i - 1;
+      while (RELLENO.has(toks[k])) k--;
+      let q = tomar(k);
+      if (q === null) {
+        k = toks[fin] === 'x' ? fin + 1 : fin;
+        if (!/^(bs|bolivianos)$/.test(toks[k + 1] || '')) q = tomar(k); // «Messi 20 bs» es un precio
+      }
+      (menciones[id] = menciones[id] || []).push(q);
     }
 
     // Si el pin se nombra varias veces («¿tienes Messi? … quiero 2 Messi»), cuentan solo las cantidades dichas
@@ -444,36 +784,8 @@
     const tel = texto.match(/(\+?591[\s-]?)?([67]\d{3}[\s-]?\d{4})/);
     if (tel) res.telefono = '+591 ' + tel[2].replace(/\D/g, '');
 
-    // Lugar conocido
-    for (const l of D.lugares) {
-      const n = sinAcentos(l.nombre);
-      const clave = n.replace(/\(.*\)/, '').trim();
-      if (plano.includes(clave) || clave.split(' ').some((w) => w.length >= 6 && toks.includes(w))) { res.lugarId = l.id; break; }
-    }
-
-    // Día
-    const hoy = hoyISO();
-    if (/pasado manana/.test(plano)) res.fecha = sumarDias(hoy, 2);
-    else if (/\bhoy\b/.test(plano)) res.fecha = hoy;
-    else if ((plano.match(/\bmanana\b/g) || []).length > (plano.match(/\bla manana\b/g) || []).length) res.fecha = sumarDias(hoy, 1); // «mañana», pero no «en la mañana»
-    else {
-      const d = DIAS_SIN.findIndex((x) => new RegExp('\\b' + x + '\\b').test(plano));
-      if (d >= 0) { const hoyD = aFecha(hoy).getDay(); res.fecha = sumarDias(hoy, (d - hoyD + 7) % 7); }
-    }
-
-    // Hora: «16:30», «4pm», «a las 4», «a las 4 y media»
-    let hh = null, mm = 0;
-    let m = plano.match(/\b(\d{1,2})[:h](\d{2})\b/);
-    if (m) { hh = Number(m[1]); mm = Number(m[2]); }
-    else if ((m = plano.match(/\b(\d{1,2})\s*(am|pm)\b/))) { hh = Number(m[1]) % 12 + (m[2] === 'pm' ? 12 : 0); }
-    else if ((m = plano.match(/a las (\d{1,2})( y media)?/))) {
-      hh = Number(m[1]); mm = m[2] ? 30 : 0;
-      if (hh >= 1 && hh <= 8 && !/de la manana/.test(plano)) hh += 12; // «a las 4» = 16:00
-    }
-    if (hh !== null && hh < 24 && mm < 60) res.hora = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
-
     // Nombre: «soy Ana», «me llamo Ana»
-    m = texto.match(/(?:soy|me llamo|mi nombre es)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ]+)/i);
+    const m = texto.match(/(?:soy|me llamo|mi nombre es)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ]+)/i);
     if (m && !['de', 'la', 'el'].includes(m[1].toLowerCase())) res.nombre = cap(m[1].toLowerCase());
 
     // Resumen legible
@@ -493,6 +805,7 @@
   let hojaActual = null;
   let borrador = null;
   let original = null;
+  let borradorInicial = null;
 
   function abrirHoja(cfg) {
     hojaActual = cfg;
@@ -505,7 +818,7 @@
     const c = hojaActual;
     const izq = c.volver ? '<button class="cerrar" data-accion="hoja-volver">‹ Volver</button>' : (c.izq || '<span class="cerrar"></span>');
     const der = c.der || '<button class="cerrar" data-accion="hoja-cerrar">Cerrar</button>';
-    $('#hoja').innerHTML = `<div class="hoja-cab">${izq}<h2>${h(c.titulo)}</h2>${der}</div><div id="hoja-cuerpo">${c.render()}</div>`;
+    $('#hoja').innerHTML = `<div class="hoja-cab">${izq}<h2>${h(c.titulo)}</h2>${der}</div><div id="hoja-cuerpo" class="${c.pie ? 'con-pie' : ''}">${c.render()}</div>${c.pie ? `<div class="hoja-pie">${c.pie()}</div>` : ''}`;
   }
   function refrescarHoja() {
     if (!hojaActual) return;
@@ -523,7 +836,7 @@
     render();
   }
   function intentarCerrar() {
-    if (hojaActual && hojaActual.confirmarCierre && !confirm('¿Salir sin guardar los cambios?')) return;
+    if (hojaActual && hojaActual.confirmarCierre && JSON.stringify(borrador) !== borradorInicial && !confirm('¿Salir sin guardar los cambios?')) return;
     cerrarHoja();
   }
 
@@ -544,13 +857,14 @@
         </div>
         <button class="estado st-${p.estado}" data-accion="menu-estado" data-id="${p.id}">${nombreEstado(p.estado)} ▾</button>
       </div>
+      ${activo(p) && !citaCompleta(p) ? `<button class="btn chico fijar" data-accion="cita" data-id="${p.id}">📅 Fijar cita</button>` : ''}
       <div class="pines" data-accion="editar" data-id="${p.id}">${pines ? '📌 ' + h(pines) : '<span class="suave">Sin pines</span>'}</div>
       ${p.notas ? `<div class="det peq" data-accion="editar" data-id="${p.id}">📝 ${h(p.notas)}</div>` : ''}
       <div class="acciones">
         ${precio}
-        <button class="pago ${p.pagado ? 'si' : 'no'}" data-accion="toggle-pago" data-id="${p.id}">${p.pagado ? '✓ Pagado' : 'No pagado'}</button>
+        <button class="pago ${p.pagado ? 'si' : p.estado === 'entregado' ? 'no' : 'luego'}" data-accion="pago" data-id="${p.id}">${p.pagado ? '✓ Pagado' : p.estado === 'entregado' && saldo(p) > 0 ? 'Debe ' + dinero(saldo(p)) : abonado(p) > 0 ? 'Falta ' + dinero(saldo(p)) : 'No pagado'}</button>
         <span class="crece"></span>
-        <button class="btn chico ico-btn" data-accion="menu-wa" data-id="${p.id}" aria-label="Mensaje al cliente">💬</button>
+        <button class="btn chico ico-btn" data-accion="menu-wa" data-id="${p.id}" aria-label="Mensaje al cliente">${SVG_MENSAJE}</button>
         ${activo(p) ? `<button class="btn primario chico" data-accion="entregar" data-id="${p.id}">✓ Entregar</button>` : ''}
       </div>
     </div>`;
@@ -563,6 +877,8 @@
     const hoy = hoyISO();
     const ahora = new Date();
     let html = '';
+
+    if (ui.versionNueva) html += '<button class="alerta version" data-accion="actualizar-app">✨ Hay una versión nueva. <b>Toca para actualizar</b></button>';
 
     if (!D.pedidos.length && !D.ajustes.importadoExcel) {
       html += `<div class="carta bienvenida">${SVG_PERRO}<h2>¡Bienvenida a Pin Up!</h2>
@@ -577,37 +893,42 @@
     if (px) {
       const l = lugar(px.lugarId);
       const esHoy = px.fecha === hoy;
+      const tipoPx = esHoy ? 'recordatorio' : 'confirmacion';
       const atrasada = esHoy && px.hora && px.hora < String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
       html += `<div class="proxima">
         <div class="etq">${atrasada ? '⏰ Entrega pendiente' : 'Próxima entrega'}</div>
-        <div class="fila entre"><div class="cuando">${esHoy ? '' : h(fechaCorta(px.fecha)) + ' · '}${h(px.hora || 'sin hora')}</div>
-          <div class="${px.pagado ? 'verde' : 'cobrar'}">${px.pagado ? '✓ Pagado' : 'Cobrar ' + dinero(totalPedido(px))}</div></div>
+        <div class="fila entre"><div class="cuando ${esHoy ? '' : 'con-fecha'}">${esHoy ? '' : h(fechaCorta(px.fecha)) + ' · '}${h(px.hora || 'sin hora')}</div>
+          <div class="${px.pagado ? 'verde' : 'cobrar'}">${textoPago(px)}</div></div>
         <div class="quien" data-accion="editar" data-id="${px.id}">${h(px.cliente)} · <span>${h(l ? l.nombre : 'lugar por definir')}</span></div>
         <div class="que">📌 ${h(listaPines(px, ', ', ''))}</div>
         <div class="grupo-btn">
-          <button class="btn" data-accion="mensaje" data-id="${px.id}" data-valor="${esHoy ? 'recordatorio' : 'confirmacion'}">💬 ${esHoy ? 'Recordar' : 'Confirmar'}</button>
+          ${!citaCompleta(px) ? `<button class="btn" data-accion="cita" data-id="${px.id}">📅 Fijar cita</button>`
+            : `<button class="btn" data-accion="mensaje" data-id="${px.id}" data-valor="${tipoPx}">${mensajeEnviado(px, tipoPx) ? '✓ ' + (esHoy ? 'Recordado' : 'Confirmado') : '💬 ' + (esHoy ? 'Recordar' : 'Confirmar')}</button>`}
           <button class="btn primario" data-accion="entregar" data-id="${px.id}">✓ ${px.pagado ? 'Entregado' : 'Entregado y cobrado'}</button>
         </div>
       </div>`;
-    } else if (D.pedidos.length) {
+    } else if (D.pedidos.length && !D.pedidos.some(activo)) {
       html += vacio(SVG_PERRO.replace('class="mascota"', 'class="mascota chica"'), 'No hay entregas pendientes. ¡Buen trabajo!');
     }
 
+    html += htmlTareas(px ? px.id : '');
+
     // 4 cifras que se pueden tocar
     const deHoy = entregasDelDia(hoy);
-    const porCobrar = D.pedidos.filter((p) => !p.pagado && p.estado !== 'cancelado').reduce((s, p) => s + totalPedido(p), 0);
+    const porCobrar = D.pedidos.filter((p) => p.estado !== 'cancelado').reduce((s, p) => s + saldo(p), 0);
+    const hayDeuda = D.pedidos.some((p) => p.estado === 'entregado' && saldo(p) > 0); // ya entregado y sin pagar
     const porCoordinar = D.pedidos.filter((p) => activo(p) && (!p.fecha || !p.hora || p.estado === 'coordinar' || p.estado === 'faltahora')).length;
     const stockBajo = pinesVisibles().filter((pn) => disponible(pn.id) <= 1).length;
     html += `<div class="tiles">
       <button class="tile" data-accion="ver-ruta"><span class="n">${deHoy.length}</span><span class="l">Entregas hoy</span></button>
-      <button class="tile" data-accion="ir-filtro" data-id="nopagados"><span class="n ${porCobrar ? 'rojo' : ''}">${dinero(porCobrar)}</span><span class="l">Por cobrar</span></button>
+      <button class="tile" data-accion="ir-filtro" data-id="nopagados"><span class="n ${hayDeuda ? 'rojo' : ''}">${dinero(porCobrar)}</span><span class="l">Por cobrar</span></button>
       <button class="tile" data-accion="ir-filtro" data-id="coordinar"><span class="n ${porCoordinar ? 'naranja' : ''}">${porCoordinar}</span><span class="l">Por coordinar</span></button>
       <button class="tile" data-accion="abrir-catalogo"><span class="n ${stockBajo ? 'rojo' : ''}">${stockBajo}</span><span class="l">Stock bajo</span></button>
     </div>`;
 
     // Accesos rápidos
     html += `<div class="rapidos">
-      <button data-accion="pegar-pedido"><span>📋</span>Pegar pedido</button>
+      <button data-accion="lista-disponible"><span>🏷️</span>Lista para clientes</button>
       <button data-accion="ver-ruta"><span>🛵</span>Ruta del día</button>
       <button data-accion="abrir-recibir"><span>📦</span>Llegó mercadería</button>
       <button data-accion="abrir-clientes"><span>👥</span>Clientes</button>
@@ -615,33 +936,10 @@
 
     html += alertasGenerales();
 
-    // Ventas
-    const lunes = lunesDe(hoy), domingo = sumarDias(lunes, 6), mes = hoy.slice(0, 7);
-    const vendidos = D.pedidos.filter((p) => p.estado === 'entregado' && p.fecha);
-    const suma = (ps) => ({ bs: ps.reduce((s, p) => s + totalPedido(p), 0), n: ps.reduce((s, p) => s + calcular(p).cantidad, 0) });
-    const semana = suma(vendidos.filter((p) => p.fecha >= lunes && p.fecha <= domingo));
-    const delMes = suma(vendidos.filter((p) => p.fecha.slice(0, 7) === mes));
-    html += `<div class="carta"><h2>💰 Ventas</h2><div class="ventas">
-      <div><div class="val">${dinero(semana.bs)}</div><div class="lbl">Esta semana · ${semana.n} pines</div></div>
-      <div><div class="val">${dinero(delMes.bs)}</div><div class="lbl">${cap(MESES[aFecha(hoy).getMonth()])} · ${delMes.n} pines</div></div>
-    </div>`;
-    const top = {};
-    vendidos.filter((p) => p.fecha.slice(0, 7) === mes).forEach((p) => Object.entries(p.items).forEach(([id, q]) => { top[id] = (top[id] || 0) + q; }));
-    const lista = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    if (lista.length) {
-      const max = lista[0][1];
-      html += '<h3>Más vendidos del mes</h3>' + lista.map(([id, q]) => `<div class="barra"><span class="nom">${h((pin(id) || {}).nombre || '¿?')}</span>
-        <span class="pista"><span style="width:${Math.round(q / max * 100)}%"></span></span><span class="cant">${q}</span></div>`).join('');
-    }
-    html += '</div>';
-
-    // Pines a preparar (todos los pedidos pendientes)
-    const filas = pinesVisibles().map((pn) => ({ pn, r: reservado(pn.id), s: pn.stock || 0 })).filter((x) => x.r > 0);
-    if (filas.length) {
-      html += '<div class="carta"><h2>📌 Pines a preparar</h2><table class="tabla"><tr><th>Pin</th><th class="num">Pedidos</th><th class="num">Stock</th><th class="num">Quedan</th></tr>' +
-        filas.map((x) => { const d = x.s - x.r; return `<tr><td>${h(x.pn.nombre)}</td><td class="num negrita">${x.r}</td><td class="num">${x.s}</td><td class="num ${d < 0 ? 'rojo negrita' : d <= 2 ? 'naranja' : ''}">${d}</td></tr>`; }).join('') +
-        '</table></div>';
-    }
+    // Ventas: el detalle está en «Resumen»
+    const mes = hoy.slice(0, 7);
+    const ventasMes = D.pedidos.filter((p) => p.estado === 'entregado' && fechaVenta(p).slice(0, 7) === mes).reduce((t, p) => t + totalPedido(p), 0);
+    html += '<button class="menu-item solo" data-accion="abrir-resumen"><span class="ico">📊</span><span>Ventas de ' + MESES[aFecha(hoy).getMonth()] + '</span><b class="der">' + dinero(ventasMes) + '</b><span class="flecha pegada">›</span></button>';
 
     // Copia de seguridad
     const ult = D.ajustes.ultimoRespaldo;
@@ -657,7 +955,7 @@
     let html = '';
     const f = faltantes();
     if (f.length) {
-      html += `<div class="alerta roja">⚠️ Falta stock para los pedidos: ${f.map((x) => h(-x.d + ' ' + x.pn.nombre)).join(', ')}</div>`;
+      html += `<div class="alerta roja">⚠️ Falta stock para los pedidos: ${f.map((x) => h(-x.d + ' ' + x.pn.nombre)).join(', ')}<div class="grupo-btn"><button class="btn chico" data-accion="abrir-comprar">🛒 Ver qué comprar</button></div></div>`;
     }
     if (D.pedidos.some((p) => p.estado !== 'cancelado' && calcular(p).sinPrecio && !(p.totalGuardado > 0))) {
       html += '<div class="alerta">💲 Hay pedidos sin precio. Configura tus precios en <b>Más → Precios</b>.</div>';
@@ -676,10 +974,7 @@
       ? `${a.getDate()} – ${b.getDate()} de ${MESES[b.getMonth()]}`
       : `${a.getDate()} ${MESES_CORTOS[a.getMonth()]} – ${b.getDate()} ${MESES_CORTOS[b.getMonth()]}`;
 
-    let html = '';
-    html += alertasGenerales();
-
-    html += `<div class="semana-nav">
+    let html = `<div class="semana-nav">
       <button data-accion="semana-ant" aria-label="Semana anterior">‹</button>
       <div class="rango">${rango}</div>
       <button data-accion="semana-sig" aria-label="Semana siguiente">›</button></div>`;
@@ -730,9 +1025,9 @@
     if (ui.filtro === 'coordinar') ps = ps.filter((p) => activo(p) && (!p.fecha || !p.hora || p.estado === 'coordinar' || p.estado === 'faltahora'));
     if (ui.filtro === 'nopagados') ps = ps.filter((p) => !p.pagado && p.estado !== 'cancelado');
     if (ui.filtro === 'entregados') ps = ps.filter((p) => p.estado === 'entregado');
-    const q = ui.busqueda.trim().toLowerCase();
+    const q = sinAcentos(ui.busqueda);
     if (q) {
-      ps = ps.filter((p) => [p.cliente, p.telefono, p.notas, listaPines(p, ' ', ''), (lugar(p.lugarId) || {}).nombre].join(' ').toLowerCase().includes(q));
+      ps = ps.filter((p) => sinAcentos([p.cliente, p.telefono, p.notas, listaPines(p, ' ', ''), (lugar(p.lugarId) || {}).nombre].join(' ')).includes(q));
     }
     const clave = (p) => (p.fecha || '9999-99-99') + (p.hora || '99');
     if (ui.filtro === 'activos' || ui.filtro === 'nopagados' || ui.filtro === 'coordinar') ps.sort((a, b) => clave(a).localeCompare(clave(b)));
@@ -752,28 +1047,73 @@
   // =====================================================================
   // Vista: Más
   // =====================================================================
-  function vistaMas() {
-    const items = [
-      ['abrir-clientes', '👥', 'Clientes'],
-      ['abrir-catalogo', '📌', 'Catálogo de pines y stock'],
-      ['abrir-recibir', '📦', 'Llegó mercadería'],
-      ['abrir-precios', '💲', 'Precios por categoría'],
-      ['abrir-horarios', '🗓️', 'Mis horarios disponibles'],
-      ['abrir-lugares', '📍', 'Lugares de entrega'],
-      ['abrir-repartidor', '🛵', 'Repartidor'],
-      ['abrir-mensajes', '💬', 'Textos de los mensajes'],
-      ['abrir-respaldo', '💾', 'Copia de seguridad (Excel)'],
-      ['abrir-instalar', '📱', 'Instalar en el iPhone']
-    ];
-    let html = items.map(([a, i, t]) => `<button class="menu-item" data-accion="${a}"><span class="ico">${i}</span>${t}<span class="flecha">›</span></button>`).join('');
-    html += '<button class="menu-item" data-accion="importar-excel"><span class="ico">📥</span>Importar pedidos desde un Excel<span class="flecha">›</span></button>';
-    // Número en el ícono: en iPhone necesita el permiso de notificaciones
-    if ('setAppBadge' in navigator && 'Notification' in window) {
-      html += Notification.permission === 'granted'
-        ? '<div class="menu-item suave"><span class="ico">🔴</span>Número de entregas en el ícono: activado</div>'
-        : '<button class="menu-item" data-accion="activar-insignia"><span class="ico">🔴</span>Mostrar las entregas del día en el ícono<span class="flecha">›</span></button>';
+  function abrirResumen() { abrirHoja({ titulo: 'Resumen', render: htmlResumen }); }
+  function htmlResumen() {
+    const hoy = hoyISO();
+    let html = '';
+    // Ventas
+    const lunes = lunesDe(hoy), domingo = sumarDias(lunes, 6), mes = hoy.slice(0, 7);
+    const vendidos = D.pedidos.filter((p) => p.estado === 'entregado' && fechaVenta(p));
+    const suma = (ps) => ({ bs: ps.reduce((s, p) => s + totalPedido(p), 0), n: ps.reduce((s, p) => s + calcular(p).cantidad, 0) });
+    const psSemana = vendidos.filter((p) => fechaVenta(p) >= lunes && fechaVenta(p) <= domingo);
+    const psMes = vendidos.filter((p) => fechaVenta(p).slice(0, 7) === mes);
+    const semana = suma(psSemana), delMes = suma(psMes);
+    html += `<div class="carta"><h2>💰 Ventas</h2><div class="ventas">
+      <div><div class="val">${dinero(semana.bs)}</div><div class="lbl">Esta semana · ${semana.n} pines</div></div>
+      <div><div class="val">${dinero(delMes.bs)}</div><div class="lbl">${cap(MESES[aFecha(hoy).getMonth()])} · ${delMes.n} pines</div></div>
+    </div>`;
+    if (D.categorias.some((c) => num(c.costo) > 0) || D.pines.some((pn) => num(pn.costo) > 0)) {
+      const gs = ganancia(psSemana), gm = ganancia(psMes);
+      const caja = (g, ps, t) => '<div><div class="val ' + (g.bs < 0 ? 'rojo' : 'verde') + '">' + dinero(g.bs) + '</div><div class="lbl">' + t + (g.n < ps.length ? ' · ' + g.n + ' de ' + ps.length + ' ventas' : '') + '</div></div>';
+      html += '<h3>Ganancia</h3><div class="ventas">' + caja(gs, psSemana, 'Esta semana') + caja(gm, psMes, cap(MESES[aFecha(hoy).getMonth()])) + '</div>';
+      const faltan = Array.from(new Set([...gs.sinCosto, ...gm.sinCosto])).map((id) => (pin(id) || {}).nombre || '¿?');
+      if (faltan.length) html += '<div class="peq naranja">Falta el costo de: ' + h(faltan.slice(0, 4).join(', ')) + (faltan.length > 4 ? '…' : '') + '. <button class="enlace" data-accion="abrir-precios">Indicarlo</button></div>';
+    } else if (vendidos.length) html += '<button class="btn chico" style="margin-top:10px" data-accion="abrir-precios">📈 Ver mi ganancia: indica cuánto te cuestan los pines</button>';
+    const top = {};
+    psMes.forEach((p) => Object.entries(p.items).forEach(([id, q]) => { top[id] = (top[id] || 0) + q; }));
+    const lista = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (lista.length) {
+      const max = lista[0][1];
+      html += '<h3>Más vendidos del mes</h3>' + lista.map(([id, q]) => `<div class="barra"><span class="nom">${h((pin(id) || {}).nombre || '¿?')}</span>
+        <span class="pista"><span style="width:${Math.round(q / max * 100)}%"></span></span><span class="cant">${q}</span></div>`).join('');
     }
+    html += '</div>';
+
+    // Pines a preparar (todos los pedidos pendientes)
+    const filas = pinesVisibles().map((pn) => ({ pn, r: reservado(pn.id), s: pn.stock || 0 })).filter((x) => x.r > 0);
+    if (filas.length) {
+      html += '<div class="carta"><h2>📌 Pines a preparar</h2><table class="tabla"><tr><th>Pin</th><th class="num">Pedidos</th><th class="num">Stock</th><th class="num">Quedan</th></tr>' +
+        filas.map((x) => { const d = x.s - x.r; return `<tr><td>${h(x.pn.nombre)}</td><td class="num negrita">${x.r}</td><td class="num">${x.s}</td><td class="num ${d < 0 ? 'rojo negrita' : d <= 2 ? 'naranja' : ''}">${d}</td></tr>`; }).join('') +
+        '</table></div>';
+    }
+
     return html;
+  }
+  function vistaMas() {
+    const item = (a, i, t) => '<button class="menu-item" data-accion="' + a + '"><span class="ico">' + i + '</span>' + t + '<span class="flecha">›</span></button>';
+    const grupo = (t, items) => '<div class="seccion-titulo">' + t + '</div><div class="menu-grupo">' + items.join('') + '</div>';
+    // Número en el ícono: en iPhone necesita el permiso de notificaciones
+    const insignia = !('setAppBadge' in navigator && 'Notification' in window) ? ''
+      : Notification.permission === 'granted' ? '<div class="menu-item suave"><span class="ico">🔴</span>Número de entregas en el ícono: activado</div>'
+        : item('activar-insignia', '🔴', 'Mostrar las entregas del día en el ícono');
+    return grupo('Vender', [
+      item('abrir-clientes', '👥', 'Clientes'),
+      item('abrir-resumen', '📊', 'Resumen de ventas'),
+      item('abrir-horarios', '🗓️', 'Mis horarios disponibles'),
+      item('abrir-lugares', '📍', 'Lugares de entrega')
+    ]) + grupo('Stock y precios', [
+      item('abrir-catalogo', '📌', 'Catálogo de pines y stock'),
+      item('abrir-comprar', '🛒', 'Qué comprar'),
+      item('abrir-recibir', '📦', 'Llegó mercadería'),
+      item('abrir-precios', '💲', 'Precios por categoría')
+    ]) + grupo('Ajustes', [
+      item('abrir-respaldo', '💾', 'Copia de seguridad (Excel)'),
+      item('abrir-mensajes', '💬', 'Textos de los mensajes'),
+      item('abrir-repartidor', '🛵', 'Repartidor'),
+      insignia,
+      item('importar-excel', '📥', 'Importar pedidos desde un Excel'),
+      item('abrir-instalar', '📱', 'Instalar en el iPhone')
+    ]);
   }
 
   // =====================================================================
@@ -789,8 +1129,7 @@
     if (ui.tab === 'agenda') v.innerHTML = vistaAgenda();
     if (ui.tab === 'pedidos') v.innerHTML = vistaPedidos();
     if (ui.tab === 'mas') v.innerHTML = vistaMas();
-    document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('activo', b.dataset.tab === ui.tab));
-    $('#fab').style.display = ui.tab === 'mas' ? 'none' : '';
+    document.querySelectorAll('.tabbar [data-tab]').forEach((b) => b.classList.toggle('activo', b.dataset.tab === ui.tab));
     actualizarInsignia();
   }
   function irA(tab) {
@@ -808,59 +1147,97 @@
       id: null, cliente: '', telefono: '', fecha: '', hora: '', lugarId: '', estado: 'coordinar',
       pagado: false, notas: '', items: {}, precioEspecial: null
     }, previo ? JSON.parse(JSON.stringify(previo)) : {});
+    borradorInicial = previo && previo.items ? '' : null; // un pedido pegado o repetido siempre pide confirmación al salir
     if (!original) borrador.estado = !borrador.fecha ? 'coordinar' : !borrador.hora ? 'faltahora' : 'confirmado';
+    ui.buscaPin = '';
+    ui.masCitas = false;
+    ui.edCita = !citaCompleta(borrador); // con la cita ya fijada solo se muestra un resumen
+    ui.edOpciones = !!(borrador.notas || (borrador.precioEspecial !== null && borrador.precioEspecial !== undefined && borrador.precioEspecial !== '') || borrador.pagado);
+    ui.ordenPines = ordenarPines(borrador.items);
+    if (borradorInicial === null) borradorInicial = JSON.stringify(borrador);
     abrirHoja({
       titulo: original ? 'Editar pedido' : 'Nuevo pedido',
       confirmarCierre: true,
       izq: '<button class="cerrar" data-accion="hoja-cerrar">Cancelar</button>',
-      der: '<button class="cerrar" data-accion="ed-guardar">Guardar</button>',
+      der: '<button class="cerrar solo-teclado" data-accion="ed-guardar">Guardar</button>', // el botón del pie se esconde con el teclado
+      pie: () => '<div id="ed-total" class="crece">' + htmlTotal() + '</div><button class="btn primario" data-accion="ed-guardar">Guardar</button>',
       render: htmlEditor,
       onInput: inputEditor
     });
   }
 
+  /* Con muchos modelos: primero los ya elegidos y luego los más vendidos. El orden no cambia mientras se edita. */
+  const MUCHOS_PINES = 8;
+  function ordenarPines(items) {
+    const vis = D.pines.filter((pn) => !pn.archivado || items[pn.id]);
+    if (vis.length <= MUCHOS_PINES) return vis.map((pn) => pn.id);
+    const v = {};
+    D.pedidos.forEach((p) => { if (p.estado !== 'cancelado') Object.entries(p.items).forEach(([id, q]) => { v[id] = (v[id] || 0) + q; }); });
+    return vis.slice().sort((a, b) => (items[b.id] ? 1 : 0) - (items[a.id] ? 1 : 0) || (v[b.id] || 0) - (v[a.id] || 0)).map((pn) => pn.id);
+  }
+  function filtrarPines() {
+    const palabras = sinAcentos(ui.buscaPin).split(' ').filter(Boolean);
+    let n = 0;
+    document.querySelectorAll('#ed-pines .grupo-pines').forEach((g) => {
+      let vistos = 0;
+      g.querySelectorAll('.pin-fila').forEach((f) => { const ok = palabras.every((w) => f.dataset.n.includes(w)); f.hidden = !ok; if (ok) vistos++; });
+      g.hidden = !vistos;
+      n += vistos;
+    });
+    const v = $('#ed-sin-pines');
+    if (v) v.hidden = n > 0;
+  }
+
   function dispEditor(pid) {
     const pn = pin(pid);
-    return (pn ? pn.stock || 0 : 0) - reservado(pid, borrador.id);
+    const yaDescontado = original && original.stockDescontado ? original.items[pid] || 0 : 0;
+    return (pn ? pn.stock || 0 : 0) + yaDescontado - reservado(pid, borrador.id);
   }
 
   function htmlEditor() {
     const b = borrador;
-    let html = `<label>Cliente</label><input data-campo="cliente" value="${h(b.cliente)}" placeholder="Nombre" autocomplete="off" autocapitalize="words">
+    let html = `<div class="fila datos-cliente"><div class="crece"><label>Cliente</label><input data-campo="cliente" value="${h(b.cliente)}" placeholder="Nombre" autocomplete="off" autocapitalize="words"></div>
+      <div class="crece"><label>Teléfono</label><input data-campo="telefono" type="tel" inputmode="tel" value="${h(b.telefono)}" placeholder="+591 7xxxxxxx"></div></div>
       <div id="ed-sugerencias" class="sugerencias"></div>
-      <label>Teléfono (WhatsApp)</label><input data-campo="telefono" type="tel" inputmode="tel" value="${h(b.telefono)}" placeholder="+591 7xxxxxxx">
-      <label>Pines</label>`;
-    const visibles = D.pines.filter((pn) => !pn.archivado || b.items[pn.id]);
-    if (!visibles.length) {
-      html += '<div class="alerta">Todavía no hay pines. Agrégalos en <b>Más → Catálogo</b>.</div>';
-    }
-    const cats = D.categorias.concat([{ id: '?', nombre: 'Sin categoría' }]);
-    for (const c of cats) {
+      <label>Pines (toca para agregar)</label>`;
+    const visibles = ui.ordenPines.map(pin).filter(Boolean);
+    if (!visibles.length) html += '<div class="alerta">Todavía no hay pines. Agrégalos en <b>Más → Catálogo</b>.</div>';
+    const muchos = visibles.length > MUCHOS_PINES;
+    if (muchos) html += '<input class="buscar" id="buscar-pin" type="search" placeholder="🔎 Buscar un pin" autocomplete="off" value="' + h(ui.buscaPin) + '">';
+    const fila = (pn) => {
+      const q = b.items[pn.id] || 0;
+      const d = dispEditor(pn.id);
+      const c = cat(pn.categoriaId);
+      return '<div class="pin-fila ficha' + (q ? ' con' : '') + '" id="ficha-' + pn.id + '" data-n="' + h(sinAcentos(pn.nombre + ' ' + (c ? c.nombre : ''))) + '" data-accion="ed-mas" data-id="' + pn.id + '"><div class="nombre">' + h(pn.nombre) + '<small id="disp-' + pn.id + '" class="' + (d - q < 0 ? 'rojo' : '') + '">' + textoDisp(d, q) + '</small></div><span class="mas0">+</span>' +
+        '<div class="contador"><button class="menos" data-accion="ed-menos" data-id="' + pn.id + '" aria-label="Quitar uno">−</button><span class="n" id="n-' + pn.id + '">' + q + '</span><button data-accion="ed-mas" data-id="' + pn.id + '" aria-label="Agregar uno">+</button></div></div>';
+    };
+    html += '<div id="ed-pines">';
+    for (const c of D.categorias.concat([{ id: '?', nombre: 'Sin categoría' }])) {
       const ps = visibles.filter((pn) => (cat(pn.categoriaId) ? pn.categoriaId : '?') === c.id);
       if (!ps.length) continue;
-      if (D.categorias.length > 1) html += `<div class="cat-titulo">${h(c.nombre)}</div>`;
-      for (const pn of ps) {
-        const q = b.items[pn.id] || 0;
-        const d = dispEditor(pn.id);
-        html += `<div class="pin-fila"><div class="nombre">${h(pn.nombre)}<small id="disp-${pn.id}" class="${d - q < 0 ? 'rojo' : ''}">${textoDisp(d, q)}</small></div>
-          <div class="contador"><button class="menos" data-accion="ed-menos" data-id="${pn.id}">−</button><span class="n" id="n-${pn.id}">${q}</span><button data-accion="ed-mas" data-id="${pn.id}">+</button></div></div>`;
-      }
+      html += '<div class="grupo-pines">' + (D.categorias.length > 1 ? '<div class="cat-titulo">' + h(c.nombre) + '</div>' : '') + '<div class="fichas">' + ps.map(fila).join('') + '</div></div>';
     }
-    html += `<div class="caja-total" id="ed-total">${htmlTotal()}</div>
-      <div class="interruptor"><b>Pagado</b><input type="checkbox" data-campo="pagado" ${b.pagado ? 'checked' : ''}></div>
-      <label>Estado</label><div class="segmentos" id="ed-estados">${htmlSegEstados()}</div>
-      <div class="fila"><div class="crece"><label>Fecha</label><input type="date" data-campo="fecha" value="${h(b.fecha)}"></div>
-      <div class="crece"><label>Hora</label><input type="time" data-campo="hora" value="${h(b.hora)}"></div></div>
-      <label>Lugar de entrega</label><select data-campo="lugarId">${htmlOpcionesLugar(b.lugarId)}</select>
-      <label>Precio especial (opcional)</label><input type="number" inputmode="decimal" data-campo="precioEspecial" value="${b.precioEspecial === null || b.precioEspecial === undefined ? '' : h(b.precioEspecial)}" placeholder="Vacío = precio automático">
-      <label>Notas</label><textarea data-campo="notas" placeholder="Ej.: quiere envío, pagará por QR…">${h(b.notas)}</textarea>
-      <div class="grupo-btn"><button class="btn primario ancho" data-accion="ed-guardar">Guardar pedido</button></div>`;
+    html += '</div><p id="ed-sin-pines" class="vacio" hidden>Ningún pin con ese nombre.</p>';
+    const l = lugar(b.lugarId);
+    html += `<label>Cita</label>
+      <button type="button" class="plegable" data-accion="ed-cita-abrir" ${ui.edCita ? 'hidden' : ''}><span class="crece">📅 ${h([b.fecha ? fechaCorta(b.fecha) : 'Sin fecha', b.hora || 'sin hora', l ? l.nombre : 'sin lugar'].join(' · '))}</span><b>Cambiar</b></button>
+      <div ${ui.edCita ? '' : 'hidden'}><div class="citas">${htmlCitas(b, b.id, 2)}</div>
+        <div class="fila"><div class="crece"><label>Fecha</label><input type="date" data-campo="fecha" value="${h(b.fecha)}"></div>
+        <div class="crece"><label>Hora</label><input type="time" data-campo="hora" value="${h(b.hora)}"></div></div>
+        <label>Lugar de entrega</label><select data-campo="lugarId">${htmlOpcionesLugar(b.lugarId)}</select></div>
+      <button type="button" class="plegable opciones-mas" data-accion="ed-opciones"><span class="crece">Más opciones<small>Notas, pago, precio especial, estado</small></span><b>${ui.edOpciones ? '▴' : '▾'}</b></button>
+      <div id="ed-opciones" ${ui.edOpciones ? '' : 'hidden'}>
+        <label>Notas</label><textarea data-campo="notas" placeholder="Ej.: quiere envío, pagará por QR…">${h(b.notas)}</textarea>
+        ${original ? '' : '<label>Adelanto recibido</label><input type="number" inputmode="decimal" data-campo="adelanto" placeholder="Si ya pagó una parte" value="' + h(b.adelanto || '') + '">'}
+        <div class="interruptor"><b>Pagado</b><input type="checkbox" data-campo="pagado" ${b.pagado ? 'checked' : ''}></div>
+        <label>Precio especial</label><input type="number" inputmode="decimal" data-campo="precioEspecial" value="${b.precioEspecial === null || b.precioEspecial === undefined ? '' : h(b.precioEspecial)}" placeholder="Vacío = precio automático">
+        <label>Estado</label><div class="segmentos" id="ed-estados">${htmlSegEstados()}</div></div>`;
     if (original) html += '<div class="grupo-btn"><button class="btn peligro ancho" data-accion="ed-eliminar">Eliminar pedido</button></div>';
     return html;
   }
   function textoDisp(d, q) {
     const resta = d - q;
-    if (resta < 0) return `¡Faltan ${-resta}! (stock libre: ${Math.max(d, 0)})`;
+    if (resta < 0) return `¡Faltan ${-resta}!`;
     return `Stock libre: ${resta}`;
   }
   function htmlSegEstados() {
@@ -871,36 +1248,44 @@
       D.lugares.map((l) => `<option value="${l.id}" ${l.id === sel ? 'selected' : ''}>${h(l.nombre)}</option>`).join('') +
       '<option value="__nuevo">＋ Nuevo lugar…</option>';
   }
+  /* Lee la lista de lugares; «Nuevo lugar…» lo crea en el momento. Devuelve el lugar elegido. */
+  function elegirLugar(el, actual) {
+    if (el.value !== '__nuevo') return el.value;
+    const n = (prompt('Nombre del nuevo lugar de entrega:') || '').trim();
+    if (n) {
+      const l = { id: uid('lug'), nombre: n };
+      D.lugares.push(l);
+      guardar();
+      actual = l.id;
+    }
+    el.innerHTML = htmlOpcionesLugar(actual);
+    return actual;
+  }
   function htmlTotal() {
     const c = calcular(borrador);
-    let html = `<div class="fila entre"><span class="suave">${c.cantidad} pin${c.cantidad === 1 ? '' : 'es'}</span><span class="grande">${dinero(c.total)}</span></div>`;
-    if (D.categorias.length > 1 || c.lineas.some((l) => l.desglose)) {
-      html += c.lineas.map((l) => `<div class="peq suave">${l.cantidad} ${h(l.nombre)}: ${l.sinPrecio ? '<span class="naranja">sin precio</span>' : dinero(l.total) + ' — ' + h(l.desglose)}</div>`).join('');
-    }
-    if (c.especial) html += `<div class="peq naranja">Precio especial (el automático sería ${dinero(c.calculado)})</div>`;
-    if (c.sinPrecio) html += '<div class="peq naranja">Falta configurar el precio en Más → Precios.</div>';
-    return html;
+    const aCuenta = abonado(borrador) + num(borrador.adelanto || 0);
+    let det = '', clase = 'suave';
+    if (c.sinPrecio) { det = 'Falta el precio: Más → Precios'; clase = 'naranja'; }
+    else if (borrador.pagado) { det = '✓ Pagado'; clase = 'verde'; }
+    else if (aCuenta > 0) det = 'A cuenta ' + dinero(aCuenta) + ' · Falta ' + dinero(Math.max(0, c.total - aCuenta));
+    else if (c.especial) { det = 'Precio especial (normal: ' + dinero(c.calculado) + ')'; clase = 'naranja'; }
+    else det = c.lineas.map((l) => l.desglose).filter(Boolean).join(' + ');
+    return '<div><span class="grande">' + dinero(c.total) + '</span> <span class="suave">· ' + c.cantidad + ' pin' + (c.cantidad === 1 ? '' : 'es') + '</span></div>' +
+      '<div class="peq detalle ' + clase + '">' + h(det || 'Elige los pines') + '</div>';
   }
   function actualizarTotal() { const t = $('#ed-total'); if (t) t.innerHTML = htmlTotal(); }
 
   function inputEditor(e) {
     const el = e.target;
+    if (el.id === 'buscar-pin') { ui.buscaPin = el.value; filtrarPines(); return; }
     const campo = el.dataset.campo;
     if (!campo || !borrador) return;
     const b = borrador;
-    if (campo === 'pagado') b.pagado = el.checked;
+    if (campo === 'pagado') { b.pagado = el.checked; actualizarTotal(); }
     else if (campo === 'precioEspecial') { b.precioEspecial = el.value === '' ? null : num(el.value); actualizarTotal(); }
+    else if (campo === 'adelanto') { b.adelanto = el.value; actualizarTotal(); }
     else if (campo === 'lugarId') {
-      if (el.value === '__nuevo') {
-        const n = (prompt('Nombre del nuevo lugar de entrega:') || '').trim();
-        if (n) {
-          const l = { id: uid('lug'), nombre: n };
-          D.lugares.push(l);
-          guardar();
-          b.lugarId = l.id;
-        }
-        el.innerHTML = htmlOpcionesLugar(b.lugarId);
-      } else b.lugarId = el.value;
+      b.lugarId = elegirLugar(el, b.lugarId);
     } else b[campo] = el.value;
 
     if (campo === 'cliente' && !original) pintarSugerencias();
@@ -918,7 +1303,7 @@
     const caja = $('#ed-sugerencias');
     if (!caja) return;
     const t = borrador.cliente.trim();
-    const cs = t.length >= 2 ? buscarClientes(t, 4).filter((c) => c.clave !== sinAcentos(t) || !borrador.telefono) : [];
+    const cs = t.length >= 2 ? buscarClientes(t, 4).filter((c) => sinAcentos(c.nombre) !== sinAcentos(t) || !borrador.telefono) : [];
     caja.innerHTML = cs.map((c) => `<button type="button" data-accion="ed-cliente" data-id="${h(c.clave)}">
       <b>${h(c.nombre)}</b><small>${h([c.telefono, (lugar(c.lugarId) || {}).nombre, c.pedidos.length + ' pedido' + (c.pedidos.length > 1 ? 's' : '')].filter(Boolean).join(' · '))}</small></button>`).join('');
   }
@@ -928,6 +1313,7 @@
     const q = Math.max(0, (b.items[pid] || 0) + delta);
     if (q) b.items[pid] = q; else delete b.items[pid];
     $('#n-' + pid).textContent = q;
+    $('#ficha-' + pid).classList.toggle('con', q > 0);
     const d = dispEditor(pid);
     const s = $('#disp-' + pid);
     s.textContent = textoDisp(d, q);
@@ -937,10 +1323,18 @@
 
   function guardarEditor() {
     const b = borrador;
+    if (!b) return; // doble toque en «Guardar»
     b.cliente = b.cliente.trim();
     if (!b.cliente) { aviso('Escribe el nombre del cliente'); return; }
     if (!calcular(b).cantidad) { aviso('Agrega al menos un pin'); return; }
 
+    const adelanto = num(b.adelanto || 0), totalB = calcular(b).total;
+    if (!b.pagado && totalB > 0 && adelanto > totalB) { aviso('El adelanto es mayor que el total (' + dinero(totalB) + ')'); return; }
+    delete b.adelanto;
+    if (adelanto > 0 && !(b.pagado || (totalB > 0 && adelanto >= totalB))) b.abonos = [{ f: hoyISO(), m: adelanto }];
+    if (!b.pagado && totalB > 0 && Math.max(adelanto, abonado(b)) >= totalB) b.pagado = true; // ya cubrió todo
+
+    const citaNueva = activo(b) && citaCompleta(b) && !(original && citaDe(original) === citaDe(b) && activo(original));
     const mismosItems = original && JSON.stringify(original.items) === JSON.stringify(b.items);
     // Stock: deshacer lo del pedido original y aplicar lo nuevo
     if (original && original.stockDescontado) moverStock(original, +1);
@@ -951,13 +1345,21 @@
     } else delete b.sinStock;
 
     if (!(mismosItems && original && congelado(original) && original.totalGuardado > 0)) b.totalGuardado = calcular(b).calculado;
-    if (b.pagado && !(original && original.pagado)) b.pagadoEn = hoyISO();
+    if (!b.pagado) delete b.pagadoEn;
+    else if (!(original && original.pagado)) b.pagadoEn = hoyISO();
+    if (b.estado !== 'entregado') delete b.entregadoEn;
+    else if (!(original && original.estado === 'entregado')) b.entregadoEn = hoyISO();
 
-    if (original) Object.assign(original, b);
-    else { b.id = uid('ped'); b.creado = new Date().toISOString(); D.pedidos.push(b); }
+    fijarCostos(b);
+
+    if (original) {
+      Object.keys(original).forEach((k) => { if (!(k in b)) delete original[k]; });
+      Object.assign(original, b);
+    } else { b.id = uid('ped'); b.creado = new Date().toISOString(); D.pedidos.push(b); }
     guardar();
     cerrarHoja();
-    aviso('Pedido guardado ✓');
+    if (citaNueva && !mensajeEnviado(b, 'confirmacion')) aviso('Pedido guardado ✓', () => abrirMensajePedido(b.id, 'confirmacion'), 'Avisar al cliente');
+    else aviso('Pedido guardado ✓');
   }
 
   // =====================================================================
@@ -972,16 +1374,112 @@
     });
   }
 
+  /* Fijar o cambiar la cita. Con un horario elegido, se guarda y se abre el mensaje de confirmación. */
+  function abrirCita(id) {
+    const p = pedido(id);
+    if (!p) return;
+    const f = { fecha: p.fecha, hora: p.hora, lugarId: p.lugarId };
+    ui.masCitas = false;
+    abrirHoja({
+      titulo: 'Cita con ' + p.cliente,
+      citaDe: id,
+      datos: f,
+      render: () => '<p class="suave peq">Toca la hora acordada: se guarda la cita y se prepara el mensaje de confirmación.</p>' +
+        '<div class="citas">' + htmlCitas(p, p.id) + '</div>' +
+        '<div class="carta otra-cita"><h2>Otra fecha</h2><div class="fila"><div class="crece"><label>Fecha</label><input type="date" data-c="fecha" value="' + h(f.fecha) + '"></div>' +
+        '<div class="crece"><label>Hora</label><input type="time" data-c="hora" value="' + h(f.hora) + '"></div></div>' +
+        '<label>Lugar de entrega</label><select data-c="lugarId">' + htmlOpcionesLugar(f.lugarId) + '</select>' +
+        '<div class="grupo-btn"><button class="btn primario ancho" data-accion="cita-guardar">Guardar la cita</button></div></div>',
+      onInput: (e) => {
+        const k = e.target.dataset.c;
+        if (k === 'lugarId') f.lugarId = elegirLugar(e.target, f.lugarId);
+        else if (k) f[k] = e.target.value;
+      }
+    });
+  }
+  function guardarCita(id, c) {
+    const p = pedido(id);
+    if (!p) return;
+    Object.assign(p, { fecha: c.fecha, hora: c.hora, lugarId: c.lugarId });
+    if (activo(p)) p.estado = !p.fecha ? 'coordinar' : !p.hora ? 'faltahora' : 'confirmado';
+    guardar();
+    if (!citaCompleta(p)) { cerrarHoja(); aviso('Cita guardada ✓'); return; }
+    abrirMensajePedido(id, 'confirmacion', () => abrirCita(id));
+    aviso('Cita guardada ✓');
+  }
+
+  /* Todo lo que se puede hacer con un pedido de la lista «Qué hacer ahora». */
+  function abrirTarea(id, tipo) {
+    const p = pedido(id);
+    if (!p) return;
+    const op = (accion, valor, texto, nota) => '<button data-accion="' + accion + '" data-id="' + p.id + '" data-valor="' + valor + '">' + texto + (nota ? '<small>' + nota + '</small>' : '') + '</button>';
+    abrirHoja({
+      titulo: p.cliente,
+      render: () => '<p class="suave peq">' + h([p.fecha ? fechaCorta(p.fecha) : 'Sin fecha', p.hora, (lugar(p.lugarId) || {}).nombre, listaPines(p, ', ', ''), dinero(totalPedido(p))].filter(Boolean).join(' · ')) + '</p><div class="opciones">' +
+        (activo(p)
+          ? op('tarea-entregar', '', p.pagado ? '✓ Entregado' : '✓ Entregado y cobrado') + op('cita', '', p.fecha ? '📅 Cambiar la cita' : '📅 Fijar la cita')
+          : op('tarea-pagado', '', '✓ Ya me pagó todo') + op('pago', '', '💵 Me pagó una parte')) +
+        (tipo ? op('mensaje', tipo, '💬 ' + NOMBRES_MENSAJES[tipo]) + op('tarea-hecha', tipo, '👍 Ya se lo dije', 'Quita esta tarea sin enviar nada') : op('menu-wa', '', '💬 Escribirle')) +
+        op('editar', '', '✏️ Ver el pedido completo') +
+        (activo(p) ? op('tarea-cancelar', '', '✕ Cancelar el pedido') : '') + '</div>'
+    });
+  }
+
+  /* Desde la ficha de un cliente o la ruta, la hoja siguiente vuelve ahí. */
+  function volverDonde() {
+    if (hojaActual && hojaActual.esRuta) { const f = ui.rutaDia; return () => abrirRuta(f); }
+    if (hojaActual && hojaActual.esCliente) { const k = hojaActual.esCliente; return () => abrirCliente(k); }
+    return undefined;
+  }
+  function salirDePago() {
+    const volver = hojaActual && hojaActual.esPago && hojaActual.volver;
+    if (volver) volver(); else cerrarHoja();
+  }
+  const avisoDevolver = (p, cancelando) => (cancelando || p.estado === 'cancelado') && !p.pagado && abonado(p) > 0 ? ' — tenía ' + dinero(abonado(p)) + ' a cuenta' : '';
+  function abrirPago(id) {
+    const p = pedido(id);
+    if (!p) return;
+    abrirHoja({
+      esPago: true,
+      titulo: 'Pago de ' + p.cliente,
+      volver: volverDonde(),
+      datos: { monto: '' },
+      render: () => {
+        const p = pedido(id); // «Deshacer» recrea los datos
+        if (!p) return '';
+        const total = totalPedido(p), ab = p.abonos || [];
+        const boton = (accion, clase, texto) => '<div class="grupo-btn"><button class="btn ' + clase + ' ancho" data-accion="' + accion + '" data-id="' + id + '">' + texto + '</button></div>';
+        let html = '<div class="caja-total" style="margin-top:0"><div class="fila entre"><span class="suave">Total del pedido</span><b>' + dinero(total) + '</b></div>' +
+          ab.map((a, i) => '<div class="fila entre abono"><span>' + fechaCorta(a.f) + ' · a cuenta</span><span>− ' + dinero(num(a.m)) + (p.pagado ? '' : ' <button class="quitar" data-accion="pago-quitar" data-id="' + id + '" data-valor="' + i + '" aria-label="Quitar este pago">✕</button>') + '</span></div>').join('') +
+          '<div class="fila entre"><span class="suave">' + (p.pagado ? 'Estado' : 'Falta pagar') + '</span><span class="grande ' + (p.pagado ? 'verde' : '') + '">' + (p.pagado ? '✓ Pagado' : dinero(saldo(p))) + '</span></div></div>';
+        if (p.pagado) return html + boton('pago-no', '', 'Marcar como no pagado');
+        if (!(total > 0)) html += '<div class="alerta">Este pedido todavía no tiene precio.</div>';
+        return html + boton('pago-todo', 'primario', '✓ Pagó todo' + (total > 0 ? ' (' + dinero(saldo(p)) + ')' : '')) +
+          '<div class="carta" style="margin-top:14px"><label style="margin-top:0">¿Pagó solo una parte? (' + h(D.ajustes.moneda) + ')</label><input type="number" inputmode="decimal" data-p="monto" placeholder="Ej.: 20" value="' + h(hojaActual.datos.monto) + '">' +
+          boton('pago-abonar', '', 'Anotar pago a cuenta') + '</div>';
+      },
+      onInput: (e) => { if (e.target.dataset.p === 'monto') hojaActual.datos.monto = e.target.value; }
+    });
+  }
+
+  function abrirMensajePedido(id, tipo, volver) {
+    const p = pedido(id);
+    if (!p) return;
+    if (tipo === 'propuesta') { abrirPropuesta(id); return; }
+    abrirMensaje({ titulo: NOMBRES_MENSAJES[tipo] || 'Mensaje', texto: rellenar(D.mensajes[tipo], p), telefono: p.telefono, volver, pedidoId: id, tipo });
+  }
+
   function abrirMenuWa(id) {
     const p = pedido(id);
+    const ya = (tipo) => { const f = mensajeEnviado(p, tipo); return f ? '✓ Ya lo preparaste ' + (f === hoyISO() ? 'hoy' : 'el ' + fechaCorta(f)) : ''; };
     const tel = p.telefono ? '📞 ' + h(p.telefono) : 'Sin teléfono: podrás copiar el texto para Messenger.';
     abrirHoja({
       titulo: 'Mensaje a ' + p.cliente,
       render: () => `<p class="suave peq">${tel}</p><div class="opciones">
-        <button data-accion="wa" data-id="${p.id}" data-valor="propuesta">🗓️ Proponer horarios<small>Le envías tus próximos horarios libres</small></button>
-        <button data-accion="wa" data-id="${p.id}" data-valor="confirmacion">✅ Confirmar la entrega<small>Fecha, hora, lugar y total</small></button>
-        <button data-accion="wa" data-id="${p.id}" data-valor="recordatorio">⏰ Recordatorio del día<small>Para enviar el mismo día de la entrega</small></button>
-        <button data-accion="wa" data-id="${p.id}" data-valor="cobro">💵 Recordar el pago<small>Total pendiente de pago</small></button>
+        <button data-accion="wa" data-id="${p.id}" data-valor="propuesta">🗓️ Proponer horarios<small>${ya('propuesta') || 'Le envías tus próximos horarios libres'}</small></button>
+        <button data-accion="wa" data-id="${p.id}" data-valor="confirmacion">✅ Confirmar la entrega<small>${ya('confirmacion') || 'Fecha, hora, lugar y total'}</small></button>
+        <button data-accion="wa" data-id="${p.id}" data-valor="recordatorio">⏰ Recordatorio<small>${ya('recordatorio') || 'El mismo día o el día antes de la entrega'}</small></button>
+        <button data-accion="wa" data-id="${p.id}" data-valor="cobro">💵 Recordar el pago<small>${ya('cobro') || 'Total pendiente de pago'}</small></button>
         ${p.telefono ? `<button data-accion="wa" data-id="${p.id}" data-valor="libre">💬 Abrir el chat de WhatsApp<small>Sin mensaje preparado</small></button>` : ''}
       </div>`
     });
@@ -1036,10 +1534,10 @@
       t += `\n${i + 1}) ${p.hora || 'Sin hora'} · ${l ? l.nombre : 'Lugar por definir'}\n`;
       t += `👤 ${p.cliente}${p.telefono ? ' · 📞 ' + p.telefono : ''}\n`;
       t += `📌 ${listaPines(p, ', ', '')}\n`;
-      t += p.pagado ? '✅ Ya pagado\n' : `💵 Cobrar: ${dinero(totalPedido(p))}\n`;
+      t += p.pagado ? '✅ Ya pagado\n' : `💵 Cobrar: ${dinero(saldo(p))}${abonado(p) > 0 ? ' (ya pagó ' + dinero(abonado(p)) + ')' : ''}\n`;
       if (p.notas) t += `📝 ${p.notas}\n`;
     });
-    const aCobrar = ps.filter((p) => !p.pagado).reduce((s, p) => s + totalPedido(p), 0);
+    const aCobrar = ps.reduce((s, p) => s + saldo(p), 0);
     t += `\nTotal a cobrar: ${dinero(aCobrar)}`;
     return t;
   }
@@ -1082,6 +1580,19 @@
   // Lectura de capturas de pantalla (todo en el teléfono, nada sale a internet)
   // =====================================================================
   let lector = null;
+  let progresoLector = null;  // la lectura en curso (el lector se reutiliza)
+  let lecturaDe = null;       // hoja en la que se está leyendo
+  let descanso = 0;
+  /* Tras un minuto sin usarse, el lector se apaga para liberar la memoria del teléfono. */
+  function descansarLector() {
+    clearTimeout(descanso);
+    descanso = setTimeout(() => {
+      if (lecturaDe || !lector) return;
+      const w = lector;
+      lector = null;
+      w.terminate().catch(() => {});
+    }, 60000);
+  }
   function cargarScript(src) {
     return new Promise((ok, mal) => {
       const s = document.createElement('script');
@@ -1089,7 +1600,7 @@
       document.head.appendChild(s);
     });
   }
-  async function obtenerLector(progreso) {
+  async function obtenerLector() {
     if (lector) return lector;
     if (!window.Tesseract) await cargarScript('ocr/tesseract.min.js');
     const base = new URL('ocr/', location.href).href;
@@ -1102,7 +1613,7 @@
         corePath: base + 'core',
         langPath: base + 'lang',
         workerBlobURL: false,
-        logger: progreso,
+        logger: (m) => { if (progresoLector) progresoLector(m); },
         errorHandler: (e) => fallar(e instanceof Error ? e : new Error(String(e)))
       }), error]);
     } finally { clearTimeout(espera); }
@@ -1161,29 +1672,39 @@
   }
 
   async function leerCapturas(archivos) {
-    const est = (t) => { const e = $('#ocr-estado'); if (e) e.innerHTML = t; };
+    const hoja = hojaActual;
+    if (lecturaDe && lecturaDe === hoja) { aviso('Espera: todavía estoy leyendo las capturas'); return; }
+    const sigue = () => hojaActual === hoja && lecturaDe === hoja; // si se cierra la hoja, se deja de leer
+    const est = (t) => { const e = $('#ocr-estado'); if (e && sigue()) e.innerHTML = t; };
     const lista = Array.from(archivos).slice(0, 8);
     if (!lista.length) return;
+    lecturaDe = hoja;
+    clearTimeout(descanso);
     let actual = 0;
     const progreso = (m) => {
       if (m.status === 'recognizing text') est('🔎 Leyendo captura ' + (actual + 1) + ' de ' + lista.length + '… ' + Math.round(m.progress * 100) + '%');
       else if (/load|initializ/.test(m.status || '')) est('⏳ Preparando el lector… (la primera vez se descarga, necesita internet)');
     };
+    progresoLector = progreso;
     est('⏳ Preparando el lector…');
     let w;
-    try { w = await obtenerLector(progreso); }
-    catch (e) { lector = null; est('<span class="rojo">No se pudo preparar el lector. La primera vez necesitas internet; vuelve a intentarlo.</span>'); return; }
+    try { w = await obtenerLector(); }
+    catch (e) { lector = null; est('<span class="rojo">No se pudo preparar el lector. La primera vez necesitas internet; vuelve a intentarlo.</span>'); if (lecturaDe === hoja) lecturaDe = null; return; }
     const vistas = new Set(sinAcentos(ui.pegado).split('\n').map((x) => x.trim()).filter(Boolean));
     const nuevas = [];
     let propias = 0, sinCliente = 0;
-    for (actual = 0; actual < lista.length; actual++) {
+    for (actual = 0; actual < lista.length && sigue(); actual++) {
       try {
         const img = await createImageBitmap(lista[actual]);
         const cv = document.createElement('canvas');
         cv.width = img.width; cv.height = img.height;
         cv.getContext('2d').drawImage(img, 0, 0);
+        const ancho = img.width, alto = img.height;
+        if (img.close) img.close();
         const { data } = await w.recognize(cv, {}, { tsv: true });
-        const r = clasificarCaptura(lineasTSV(data.tsv || ''), img.width, img.height);
+        cv.width = cv.height = 0; // libera la memoria de la imagen
+        if (!sigue()) break;
+        const r = clasificarCaptura(lineasTSV(data.tsv || ''), ancho, alto);
         if (r.nombre && !ui.nombreCaptura) ui.nombreCaptura = r.nombre;
         propias += r.propias;
         let lineas = r.cliente;
@@ -1194,12 +1715,20 @@
         }
       } catch (e) { sinCliente++; }
     }
+    if (!sigue()) {
+      if (lecturaDe === hoja) lecturaDe = null;
+      descansarLector();
+      return;
+    }
     if (nuevas.length) ui.pegado = (ui.pegado.trim() ? ui.pegado.trim() + '\n' : '') + nuevas.join('\n');
-    if (hojaActual && hojaActual.titulo === 'Pegar pedido') refrescarHoja();
+    refrescarHoja();
     est((nuevas.length ? '✓ ' + nuevas.length + ' línea' + (nuevas.length > 1 ? 's' : '') + ' del cliente leída' + (nuevas.length > 1 ? 's' : '') : 'No encontré texto nuevo') +
-      (propias ? ' · ignoré ' + propias + ' de tus mensajes' : '') +
+      (propias ? ' · ignoré ' + propias + ' línea' + (propias > 1 ? 's' : '') + ' de tus mensajes' : '') +
       (ui.nombreCaptura ? ' · cliente: <b>' + h(ui.nombreCaptura) + '</b>' : '') +
-      (sinCliente ? '<br><span class="naranja">En ' + sinCliente + ' captura' + (sinCliente > 1 ? 's' : '') + ' no distinguí los mensajes del cliente: revisa el texto.</span>' : ''));
+      (sinCliente ? '<br><span class="naranja">En ' + sinCliente + ' captura' + (sinCliente > 1 ? 's' : '') + ' no distinguí los mensajes del cliente: revisa el texto.</span>' : '') +
+      (archivos.length > lista.length ? '<br><span class="naranja">Leí las primeras ' + lista.length + ' capturas: elige las demás aparte.</span>' : ''));
+    lecturaDe = null;
+    descansarLector();
   }
 
   // =====================================================================
@@ -1208,13 +1737,14 @@
   function abrirRuta(fecha) {
     ui.rutaDia = fecha || hoyISO();
     abrirHoja({
+      esRuta: true,
       titulo: ui.rutaDia === hoyISO() ? 'Ruta de hoy' : 'Ruta · ' + fechaCorta(ui.rutaDia),
       render: () => {
         const f = ui.rutaDia;
         const ps = entregasDelDia(f);
         let html = '<div class="chips">' + [-1, 0, 1, 2].map((i) => { const d = sumarDias(hoyISO(), i); return '<button class="' + (d === f ? 'on' : '') + '" data-accion="ruta-dia" data-id="' + d + '">' + (i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : fechaCorta(d)) + '</button>'; }).join('') + '</div>';
         if (!ps.length) return html + vacio(SVG_HUELLA, 'No hay entregas pendientes este día.');
-        const aCobrar = ps.filter((p) => !p.pagado).reduce((s, p) => s + totalPedido(p), 0);
+        const aCobrar = ps.reduce((s, p) => s + saldo(p), 0);
         const nPines = ps.reduce((s, p) => s + calcular(p).cantidad, 0);
         html += '<div class="caja-total"><div class="fila entre"><span>' + ps.length + ' entrega' + (ps.length > 1 ? 's' : '') + ' · ' + nPines + ' pines</span><b>Cobrar ' + dinero(aCobrar) + '</b></div></div>';
         html += '<div class="grupo-btn"><button class="btn primario" data-accion="ronda-iniciar">⏰ Recordar a cada cliente</button><button class="btn" data-accion="repartidor-dia" data-id="' + f + '">🛵 Repartidor</button></div>';
@@ -1229,8 +1759,8 @@
           const l = lugar(g.lugarId);
           html += '<div class="seccion-titulo">📍 ' + h(l ? l.nombre : 'Lugar por definir') + '</div>';
           html += g.ps.map((p) => '<div class="parada"><div class="crece" data-accion="editar" data-id="' + p.id + '"><div><b>' + h(p.hora || 'Sin hora') + '</b> · ' + h(p.cliente) + '</div>' +
-            '<div class="peq suave">📌 ' + h(listaPines(p, ', ', '')) + '</div><div class="peq ' + (p.pagado ? 'verde' : 'cobrar') + '">' + (p.pagado ? '✓ Pagado' : 'Cobrar ' + dinero(totalPedido(p))) + '</div></div>' +
-            '<button class="btn chico ico-btn" data-accion="mensaje" data-id="' + p.id + '" data-valor="recordatorio" aria-label="Recordatorio">💬</button>' +
+            '<div class="peq suave">📌 ' + h(listaPines(p, ', ', '')) + '</div><div class="peq ' + (p.pagado ? 'verde' : 'cobrar') + '">' + textoPago(p) + '</div></div>' +
+            '<button class="btn chico ico-btn" data-accion="mensaje" data-id="' + p.id + '" data-valor="recordatorio" aria-label="Recordatorio">' + SVG_MENSAJE + '</button>' +
             '<button class="btn primario chico" data-accion="entregar" data-id="' + p.id + '">✓</button></div>').join('');
         });
         return html;
@@ -1241,7 +1771,7 @@
     const r = ui.ronda;
     const p = pedido(r.ids[r.i]);
     if (!p) { cerrarHoja(); return; }
-    ui.msg = { texto: rellenar(D.mensajes.recordatorio, p), telefono: p.telefono };
+    ui.msg = { texto: rellenar(D.mensajes.recordatorio, p), telefono: p.telefono, pedidoId: p.id, tipo: 'recordatorio' };
     abrirHoja({
       titulo: 'Recordatorio ' + (r.i + 1) + ' de ' + r.ids.length,
       volver: () => abrirRuta(ui.rutaDia),
@@ -1260,11 +1790,13 @@
     ui.recibir = {};
     abrirHoja({
       titulo: 'Llegó mercadería',
+      izq: '<button class="cerrar" data-accion="hoja-cerrar">Cancelar</button>',
       der: '<button class="cerrar" data-accion="recibir-guardar">Sumar</button>',
       render: () => {
         const ps = pinesVisibles();
         if (!ps.length) return '<div class="alerta">Todavía no hay pines. Agrégalos en el catálogo.</div><button class="btn primario ancho" data-accion="abrir-catalogo">Abrir el catálogo</button>';
-        let html = '<p class="suave peq">Indica cuántos llegaron de cada pin. Se suman al stock al tocar «Sumar».</p>';
+        let html = '<p class="suave peq">Indica cuántos llegaron de cada pin. Se suman al stock al tocar «Sumar».</p>' +
+          (D.compra ? '<button class="btn ancho" style="margin-bottom:10px" data-accion="recibir-cargar">🚚 Cargar lo que pedí el ' + fechaCorta(D.compra.f) + ' (' + sumaItems(D.compra.items) + ')</button>' : '');
         const cats = D.categorias.concat([{ id: '?', nombre: 'Sin categoría' }]);
         for (const c of cats) {
           const lista = ps.filter((pn) => (cat(pn.categoriaId) ? pn.categoriaId : '?') === c.id);
@@ -1308,17 +1840,24 @@
   function abrirCliente(clave) {
     const c = clientes().find((x) => x.clave === clave);
     if (!c) return abrirClientes();
-    const debe = c.pedidos.filter((p) => !p.pagado && p.estado !== 'cancelado').reduce((s, p) => s + totalPedido(p), 0);
     abrirHoja({
+      esCliente: clave,
       titulo: c.nombre,
       volver: () => abrirClientes(),
-      render: () => '<div class="cifras"><div class="cifra"><div class="val">' + c.pedidos.length + '</div><div class="lbl">Pedidos</div></div>' +
+      render: () => {
+        const c = clientes().find((x) => x.clave === clave); // siempre los datos actuales
+        if (!c) return vacio(SVG_HUELLA, 'Este cliente ya no tiene pedidos.');
+        const debe = c.pedidos.filter((p) => p.estado === 'entregado').reduce((s, p) => s + saldo(p), 0);
+        const luego = c.pedidos.filter(activo).reduce((s, p) => s + saldo(p), 0);
+        return '<div class="cifras"><div class="cifra"><div class="val">' + c.pedidos.length + '</div><div class="lbl">Pedidos</div></div>' +
         '<div class="cifra"><div class="val">' + dinero(c.total) + '</div><div class="lbl">Compró en total</div></div></div>' +
         (debe ? '<div class="alerta roja">Debe ' + dinero(debe) + '</div>' : '') +
+        (luego ? '<p class="peq">💵 Por cobrar al entregar: <b>' + dinero(luego) + '</b></p>' : '') +
         '<p class="peq">' + (c.telefono ? '📞 ' + h(c.telefono) : '<span class="suave">Sin teléfono</span>') + (c.lugarId && lugar(c.lugarId) ? ' · 📍 ' + h(lugar(c.lugarId).nombre) : '') + '</p>' +
         '<div class="grupo-btn"><button class="btn primario" data-accion="cliente-repetir" data-id="' + h(c.clave) + '">🔁 Repetir el último pedido</button><button class="btn" data-accion="cliente-nuevo" data-id="' + h(c.clave) + '">＋ Pedido nuevo</button></div>' +
         '<div class="seccion-titulo">Historial</div>' +
-        c.pedidos.slice().reverse().map(tarjeta).join('')
+        c.pedidos.slice().reverse().map(tarjeta).join('');
+      }
     });
   }
 
@@ -1332,6 +1871,7 @@
         let html = '<p class="suave peq">Usa − y + para ajustar el stock (los pines que tienes en mano). Al marcar un pedido como «Entregado», el stock baja solo.</p>';
         const vis = pinesVisibles();
         if (!vis.length) html += '<div class="vacio">Todavía no hay pines.</div>';
+        else html += '<button class="btn ancho" data-accion="abrir-comprar">🛒 Ver qué comprar</button>';
         const cats = D.categorias.concat([{ id: '?', nombre: 'Sin categoría' }]);
         for (const c of cats) {
           const ps = vis.filter((pn) => (cat(pn.categoriaId) ? pn.categoriaId : '?') === c.id);
@@ -1367,13 +1907,14 @@
   function abrirPin(id) {
     const pn = id ? pin(id) : null;
     if (!D.categorias.length) crearCategoria('General');
-    const f = { nombre: pn ? pn.nombre : '', categoriaId: pn ? pn.categoriaId : D.categorias[0].id, stock: pn ? pn.stock || 0 : 0 };
+    const f = { nombre: pn ? pn.nombre : '', categoriaId: pn ? pn.categoriaId : D.categorias[0].id, stock: pn ? pn.stock || 0 : 0, costo: pn && pn.costo ? pn.costo : '' };
     abrirHoja({
       titulo: pn ? 'Editar pin' : 'Nuevo pin',
       volver: abrirCatalogo,
       render: () => `<label>Nombre del pin</label><input data-f="nombre" value="${h(f.nombre)}" placeholder="Ej.: Messi, Goku, Bandera…">
         <label>Categoría</label><select data-f="categoriaId">${htmlOpcionesCategoria(f.categoriaId)}</select>
         <label>Stock actual (cuántos tienes)</label><input data-f="stock" type="number" inputmode="numeric" value="${f.stock}">
+        <label>Costo de este pin (opcional)</label><input data-f="costo" type="number" inputmode="decimal" value="${f.costo}" placeholder="Vacío = el costo de la categoría">
         <div class="grupo-btn"><button class="btn primario ancho" data-accion="pin-guardar" data-id="${pn ? pn.id : ''}">Guardar</button></div>
         ${pn ? `<div class="grupo-btn"><button class="btn peligro ancho" data-accion="pin-eliminar" data-id="${pn.id}">Eliminar este pin</button></div>` : ''}`,
       onInput: (e) => {
@@ -1402,6 +1943,7 @@
           html += `<div class="carta">
             <label style="margin-top:0">Categoría</label><input data-cat="${c.id}" data-campo="nombre" value="${h(c.nombre)}">
             <label>Precio por unidad (${h(D.ajustes.moneda)})</label><input data-cat="${c.id}" data-campo="precioUnidad" type="number" inputmode="decimal" value="${c.precioUnidad || ''}" placeholder="0">
+            <label>Costo: cuánto te cuesta cada pin (opcional)</label><input data-cat="${c.id}" data-campo="costo" type="number" inputmode="decimal" value="${c.costo || ''}" placeholder="Solo lo ves tú: sirve para calcular tu ganancia">
             <label>Lotes</label>
             ${(c.lotes || []).map((l, i) => `<div class="lote-fila"><span>Lote de</span><input data-cat="${c.id}" data-lote="${i}" data-campo="cantidad" type="number" inputmode="numeric" value="${l.cantidad || ''}" placeholder="3">
               <span>pines =</span><input data-cat="${c.id}" data-lote="${i}" data-campo="precio" type="number" inputmode="decimal" value="${l.precio || ''}" placeholder="50">
@@ -1422,6 +1964,7 @@
         const campo = el.dataset.campo;
         if (el.dataset.lote !== undefined) c.lotes[+el.dataset.lote][campo] = num(el.value);
         else if (campo === 'nombre') c.nombre = el.value;
+        else if (campo === 'costo') c.costo = num(el.value);
         else c.precioUnidad = num(el.value);
         guardar();
         const ej = $('#ej-' + c.id);
@@ -1474,7 +2017,7 @@
     const f = { nombre: D.ajustes.repartidorNombre, tel: D.ajustes.repartidorTelefono };
     abrirHoja({
       titulo: 'Repartidor',
-      render: () => `<p class="suave peq">La persona que hace las entregas. Desde la Agenda, el botón «Enviar entregas al repartidor» le manda por WhatsApp la lista del día: hora, lugar, cliente, teléfono, pines y monto a cobrar.</p>
+      render: () => `<p class="suave peq">La persona que hace las entregas. En «Ruta del día», el botón «Repartidor» le manda por WhatsApp la lista del día: hora, lugar, cliente, teléfono, pines y monto a cobrar.</p>
         <label>Nombre</label><input data-r="nombre" value="${h(f.nombre)}">
         <label>Teléfono (WhatsApp)</label><input data-r="tel" type="tel" inputmode="tel" value="${h(f.tel)}" placeholder="+591 7xxxxxxx">
         <div class="grupo-btn"><button class="btn primario ancho" data-accion="repartidor-guardar">Guardar</button></div>`,
@@ -1487,7 +2030,7 @@
     abrirHoja({
       titulo: 'Mensajes',
       render: () => `<p class="suave peq">Puedes cambiar los textos. Las palabras entre llaves se reemplazan solas:
-        <b>{cliente}</b>, <b>{pines}</b>, <b>{total}</b>, <b>{fecha}</b>, <b>{hora}</b>, <b>{lugar}</b>, <b>{estado_pago}</b>, <b>{horarios}</b>.</p>` +
+        <b>{cliente}</b>, <b>{pines}</b>, <b>{total}</b>, <b>{fecha}</b>, <b>{cuando}</b> (hoy, mañana…), <b>{hora}</b>, <b>{lugar}</b>, <b>{estado_pago}</b>, <b>{saldo}</b> (lo que falta pagar), <b>{horarios}</b>, <b>{lista}</b> (pines disponibles).</p>` +
         Object.keys(MENSAJES_BASE).map((k) => `<label>${NOMBRES_MENSAJES[k]}</label><textarea data-m="${k}" rows="7">${h(D.mensajes[k])}</textarea>`).join('') +
         '<div class="grupo-btn"><button class="btn peligro ancho" data-accion="mensajes-restaurar">Volver a los textos originales</button></div>',
       onInput: (e) => { const k = e.target.dataset.m; if (k) { D.mensajes[k] = e.target.value; guardar(); } }
@@ -1503,7 +2046,8 @@
           <button class="btn primario ancho" data-accion="respaldo-excel">💾 Guardar copia en Excel</button></div>
         <div class="carta"><p>¿Teléfono nuevo o datos perdidos? Elige un archivo de copia hecho con esta app.</p>
           <button class="btn ancho" data-accion="respaldo-restaurar">📂 Restaurar desde una copia</button>
-          <input type="file" id="archivo-respaldo" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none"></div>`
+          <input type="file" id="archivo-respaldo" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none">
+          ${localStorage.getItem(CLAVE + '.antes') ? '<button class="btn ancho" style="margin-top:8px" data-accion="respaldo-volver">↩︎ Volver a los datos de antes de restaurar</button>' : ''}</div>`
     });
   }
 
@@ -1540,26 +2084,33 @@
 
   async function exportarExcel() {
     const usados = D.pines.filter((pn) => !pn.archivado || D.pedidos.some((p) => p.items[pn.id]));
-    const cab = ['Cliente', 'Teléfono', 'Fecha', 'Hora', 'Lugar', 'Estado'].concat(usados.map((p) => p.nombre), ['Total pines', 'Total (' + D.ajustes.moneda + ')', 'Pagado', 'Notas']);
+    const cab = ['Cliente', 'Teléfono', 'Fecha', 'Hora', 'Lugar', 'Estado'].concat(usados.map((p) => p.nombre), ['Total pines', 'Total (' + D.ajustes.moneda + ')', 'Pagado', 'A cuenta', 'Falta cobrar', 'Ganancia', 'Notas']);
+    const gan = (p) => { if (p.estado !== 'entregado') return ''; const g = ganancia([p]); return g.n ? g.bs : ''; };
     const filasPed = [cab].concat(D.pedidos.slice().sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).map((p) => [
       p.cliente, p.telefono, p.fecha ? fechaCorta(p.fecha) + '/' + p.fecha.slice(0, 4) : '', p.hora, (lugar(p.lugarId) || {}).nombre || '', nombreEstado(p.estado)
-    ].concat(usados.map((pn) => p.items[pn.id] || 0), [calcular(p).cantidad, totalPedido(p), p.pagado ? 'Sí' : 'No', p.notas])));
-    const filasStock = [['Pin', 'Categoría', 'Stock', 'En pedidos', 'Quedan']].concat(pinesVisibles().map((pn) => [
-      pn.nombre, (cat(pn.categoriaId) || {}).nombre || '', pn.stock || 0, reservado(pn.id), disponible(pn.id)
+    ].concat(usados.map((pn) => p.items[pn.id] || 0), [calcular(p).cantidad, totalPedido(p), p.pagado ? 'Sí' : 'No', abonado(p) || '', p.estado === 'cancelado' ? '' : saldo(p), gan(p), p.notas])));
+    const filasStock = [['Pin', 'Categoría', 'Stock', 'En pedidos', 'Quedan', 'Costo']].concat(pinesVisibles().map((pn) => [
+      pn.nombre, (cat(pn.categoriaId) || {}).nombre || '', pn.stock || 0, reservado(pn.id), disponible(pn.id), costoPin(pn.id) || ''
     ]));
+    const respaldoAnterior = D.ajustes.ultimoRespaldo;
     D.ajustes.ultimoRespaldo = new Date().toISOString();
     const json = JSON.stringify(D);
     const trozos = [['NO MODIFICAR — copia de seguridad de la app Pin Up!']];
-    for (let i = 0; i < json.length; i += 30000) trozos.push([json.slice(i, i + 30000)]);
+    for (let i = 0, fin; i < json.length; i = fin) {
+      fin = Math.min(i + 30000, json.length);
+      const u = json.charCodeAt(fin - 1);
+      if (fin < json.length && u >= 0xd800 && u <= 0xdbff) fin--; // no cortar un emoji en dos
+      trozos.push([json.slice(i, fin)]);
+    }
     const blob = Excel.crearXlsx([
-      { nombre: 'Pedidos', filas: filasPed, anchos: [16, 16, 12, 8, 20, 14].concat(usados.map(() => 10), [10, 10, 8, 40]) },
-      { nombre: 'Stock', filas: filasStock, anchos: [20, 16, 8, 11, 8] },
+      { nombre: 'Pedidos', filas: filasPed, anchos: [16, 16, 12, 8, 20, 14].concat(usados.map(() => 10), [10, 10, 8, 10, 12, 10, 40]) },
+      { nombre: 'Stock', filas: filasStock, anchos: [20, 16, 8, 11, 8, 8] },
       { nombre: 'Respaldo', filas: trozos, oculta: true }
     ]);
     const nombre = 'PinUp-copia-' + hoyISO() + '.xlsx';
     const ok = await compartirArchivo(blob, nombre);
     if (ok) { guardar(); aviso('Copia creada ✓'); if (hojaActual) refrescarHoja(); else render(); }
-    else D.ajustes.ultimoRespaldo = null;
+    else D.ajustes.ultimoRespaldo = respaldoAnterior;
   }
 
   async function restaurarDesde(archivo) {
@@ -1567,8 +2118,12 @@
       const filas = await Excel.leerHojaXlsx(archivo, 'Respaldo');
       if (!filas || filas.length < 2) throw new Error('Este archivo no es una copia de Pin Up!');
       const json = filas.slice(1).map((f) => f[0] || '').join('');
-      const nuevo = normalizar(JSON.parse(json));
+      const leido = JSON.parse(json);
+      if (!leido || !['pedidos', 'pines', 'categorias'].every((k) => Array.isArray(leido[k]))) throw new Error('El archivo está incompleto. Tus datos no se tocaron.');
+      const nuevo = normalizar(leido);
       if (!confirm(`La copia tiene ${nuevo.pedidos.length} pedidos y ${nuevo.pines.length} pines.\n\nSe reemplazarán TODOS los datos actuales. ¿Continuar?`)) return;
+      try { localStorage.setItem(CLAVE + '.antes', JSON.stringify(D)); } // para poder volver atrás
+      catch (e) { if (!confirm('No hay espacio para conservar los datos actuales: no podrás volver atrás. ¿Continuar?')) return; }
       D = nuevo;
       guardar();
       cerrarHoja();
@@ -1627,7 +2182,7 @@
       const iC = col('cliente'), iF = col('fecha'), iH = col('hora'), iL = col('punto de entrega', 'lugar'),
         iE = col('estado'), iP = col('pagado'), iT = col('telefono'), iN = col('notas', 'nota');
       const conocidas = new Set([iC, iF, iH, iL, iE, iP, iT, iN]);
-      const colPines = cab.map((c, i) => i).filter((i) => cab[i] && !conocidas.has(i) && !cab[i].startsWith('total'));
+      const colPines = cab.map((c, i) => i).filter((i) => cab[i] && !conocidas.has(i) && !/^(total|a cuenta$|falta cobrar$|ganancia$)/.test(cab[i]));
 
       const nuevos = [];
       for (const f of filas.slice(1)) {
@@ -1714,17 +2269,35 @@
       cambiarEstado(p, el.dataset.valor);
       guardar();
       cerrarHoja();
-      aviso(p.cliente + ': ' + nombreEstado(p.estado) + (p.estado === 'entregado' && !p.pagado ? ' — ¡ojo, no está pagado!' : ''));
+      aviso(p.cliente + ': ' + nombreEstado(p.estado) + (p.estado === 'entregado' && !p.pagado ? ' — ¡ojo, no está pagado!' : '') + avisoDevolver(p));
     },
-    'toggle-pago': (id) => {
+    'pago': (id) => abrirPago(id),
+    'pago-todo': (id) => {
       const p = pedido(id);
-      const antes = congelado(p);
-      p.pagado = !p.pagado;
-      if (p.pagado) p.pagadoEn = hoyISO(); else delete p.pagadoEn;
-      if (!antes && congelado(p)) p.totalGuardado = calcular(p).calculado;
-      guardar();
-      render();
-      aviso(p.cliente + (p.pagado ? ': pagado ✓' : ': marcado como no pagado'));
+      salirDePago();
+      conDeshacer(p.cliente + ': pagado ✓', () => marcarPagado(p));
+    },
+    'pago-abonar': (id) => {
+      const p = pedido(id);
+      const m = Math.round(num(hojaActual.datos.monto) * 100) / 100;
+      if (!(m > 0)) { aviso('Escribe cuánto pagó'); return; }
+      const falta = saldo(p), conPrecio = totalPedido(p) > 0;
+      if (conPrecio && m > falta) { aviso('Es más de lo que falta pagar (' + dinero(falta) + ')'); return; }
+      if (conPrecio && m === falta) { ACC['pago-todo'](id); return; }
+      salirDePago();
+      conDeshacer(p.cliente + ': ' + dinero(m) + ' a cuenta ✓', () => { p.abonos = (p.abonos || []).concat({ f: hoyISO(), m }); });
+    },
+    'pago-quitar': (id, el) => {
+      const p = pedido(id);
+      conDeshacer('Pago a cuenta quitado', () => {
+        p.abonos = p.abonos.filter((_, i) => i !== Number(el.dataset.valor));
+        if (!p.abonos.length) delete p.abonos;
+      });
+    },
+    'pago-no': (id) => {
+      const p = pedido(id);
+      salirDePago();
+      conDeshacer(p.cliente + ': marcado como no pagado', () => { p.pagado = false; delete p.pagadoEn; });
     },
     'menu-wa': (id) => abrirMenuWa(id),
     'wa': (id, el) => {
@@ -1732,20 +2305,76 @@
       const tipo = el.dataset.valor;
       if (tipo === 'propuesta') return abrirPropuesta(id);
       if (tipo === 'libre') { abrirWhatsApp(p.telefono, ''); cerrarHoja(); return; }
-      abrirMensaje({ titulo: NOMBRES_MENSAJES[tipo] || 'Mensaje', texto: rellenar(D.mensajes[tipo], p), telefono: p.telefono, volver: () => abrirMenuWa(id) });
+      abrirMensajePedido(id, tipo, () => abrirMenuWa(id));
     },
     'mensaje': (id, el) => {
-      const p = pedido(id);
-      const tipo = el.dataset.valor;
-      abrirMensaje({ titulo: NOMBRES_MENSAJES[tipo] || 'Mensaje', texto: rellenar(D.mensajes[tipo], p), telefono: p.telefono });
+      const volver = volverDonde();
+      abrirMensajePedido(id, el.dataset.valor, volver);
     },
-    'msg-wa': () => { abrirWhatsApp(ui.msg.telefono, ui.msg.texto); },
-    'msg-copiar': () => copiarTexto(ui.msg.texto),
+    'msg-wa': () => { abrirWhatsApp(ui.msg.telefono, ui.msg.texto); if (ui.msg.pedidoId) anotarMensaje(ui.msg.pedidoId, ui.msg.tipo); if (ui.msg.compra) anotarCompra(); },
+    'msg-copiar': () => { copiarTexto(ui.msg.texto); if (ui.msg.pedidoId) anotarMensaje(ui.msg.pedidoId, ui.msg.tipo); if (ui.msg.compra) anotarCompra(); },
+    'abrir-comprar': () => abrirComprar(),
+    'comprar-dias': (_, el) => { ui.comprarDias = Number(el.dataset.valor); ui.comprar = {}; refrescarHoja(); },
+    'comprar-mas': (id) => { ui.comprar[id] = (cantidadesCompra()[id] || 0) + 1; refrescarHoja(); },
+    'comprar-menos': (id) => { ui.comprar[id] = Math.max(0, (cantidadesCompra()[id] || 0) - 1); refrescarHoja(); },
+    'comprar-mensaje': () => {
+      const items = cantidadesCompra(), n = sumaItems(items);
+      if (!n) { aviso('Indica al menos un pin'); return; }
+      const lista = Object.entries(items).map(([id, q]) => '• ' + q + ' × ' + pin(id).nombre).join('\n');
+      const vars = { lista, total: n + ' pin' + (n === 1 ? '' : 'es') };
+      abrirMensaje({ titulo: NOMBRES_MENSAJES.compra, texto: D.mensajes.compra.replace(/\{(lista|total)\}/g, (_, k) => vars[k]), volver: () => abrirComprar(true), compra: items });
+    },
+    'compra-olvidar': () => { conDeshacer('Compra pendiente quitada', () => { D.compra = null; }); },
+    'recibir-cargar': () => {
+      if (!D.compra) return;
+      ui.recibir = {};
+      Object.entries(D.compra.items).forEach(([id, q]) => { if (pin(id) && !pin(id).archivado) ui.recibir[id] = q; });
+      refrescarHoja();
+    },
+    'lista-disponible': () => {
+      const lista = textoDisponibles();
+      if (!lista) { aviso('No tienes pines con stock libre. Actualiza el stock en el catálogo.'); return; }
+      abrirMensaje({ titulo: NOMBRES_MENSAJES.catalogo, texto: D.mensajes.catalogo.replace(/\{lista\}/g, () => lista) });
+    },
+    'cita': (id) => abrirCita(id),
+    'ed-cita-abrir': () => { ui.edCita = true; refrescarHoja(); filtrarPines(); },
+    'ed-opciones': (_, el) => {
+      ui.edOpciones = !ui.edOpciones;
+      $('#ed-opciones').hidden = !ui.edOpciones;
+      el.querySelector('b').textContent = ui.edOpciones ? '▴' : '▾';
+    },
+    'citas-mas': () => { ui.masCitas = true; refrescarHoja(); filtrarPines(); },
+    'cita-elegir': (_, el) => {
+      const [fecha, hora, lugarId] = el.dataset.valor.split('|');
+      if (!borrador) { if (hojaActual && hojaActual.citaDe) guardarCita(hojaActual.citaDe, { fecha, hora, lugarId }); return; }
+      Object.assign(borrador, { fecha, hora, lugarId });
+      if (activo(borrador)) borrador.estado = 'confirmado';
+      ui.edCita = false;
+      refrescarHoja();
+      filtrarPines();
+    },
+    'cita-guardar': () => {
+      if (!hojaActual || !hojaActual.citaDe) return;
+      if (!hojaActual.datos.fecha) { aviso('Elige una fecha'); return; }
+      guardarCita(hojaActual.citaDe, hojaActual.datos);
+    },
+    'actualizar-app': () => location.reload(),
+    'abrir-resumen': () => abrirResumen(),
+    'tareas-mas': () => { ui.masTareas = true; render(); },
+    'tarea-ver': (id, el) => abrirTarea(id, el.dataset.valor),
+    'tarea-entregar': (id) => { cerrarHoja(); entregarRapido(id); },
+    'tarea-pagado': (id) => ACC['pago-todo'](id),
+    'tarea-cancelar': (id) => {
+      const p = pedido(id);
+      cerrarHoja();
+      conDeshacer(p.cliente + ': pedido cancelado' + avisoDevolver(p, true), () => cambiarEstado(p, 'cancelado'));
+    },
+    'tarea-hecha': (id, el) => { anotarMensaje(id, el.dataset.valor); cerrarHoja(); aviso('Tarea hecha ✓'); },
     'wa-enviar-propuesta': (id) => {
       const p = pedido(id);
       const hs = proximosHorarios(14).filter((x) => ui.propSel.has(x.k));
       if (!hs.length) { aviso('Marca al menos un horario'); return; }
-      abrirMensaje({ titulo: 'Proponer horarios', texto: rellenar(D.mensajes.propuesta, p, { horarios: hs.map(textoHorario).join('\n') }), telefono: p.telefono, volver: () => abrirPropuesta(id) });
+      abrirMensaje({ titulo: 'Proponer horarios', texto: rellenar(D.mensajes.propuesta, p, { horarios: hs.map(textoHorario).join('\n') }), telefono: p.telefono, volver: () => abrirPropuesta(id), pedidoId: id, tipo: 'propuesta' });
     },
     'repartidor-dia': (fecha) => {
       abrirMensaje({ titulo: 'Para el repartidor', texto: mensajeRepartidor(fecha), telefono: D.ajustes.repartidorTelefono, volver: () => abrirRuta(fecha) });
@@ -1781,8 +2410,8 @@
       const f = hojaActual.datos;
       const nombre = (f.nombre || '').trim();
       if (!nombre) { aviso('Escribe el nombre del pin'); return; }
-      if (id) Object.assign(pin(id), { nombre, categoriaId: f.categoriaId, stock: Math.max(0, f.stock) });
-      else D.pines.push({ id: uid('pin'), nombre, categoriaId: f.categoriaId, stock: Math.max(0, f.stock) });
+      if (id) Object.assign(pin(id), { nombre, categoriaId: f.categoriaId, stock: Math.max(0, f.stock), costo: num(f.costo) });
+      else D.pines.push({ id: uid('pin'), nombre, categoriaId: f.categoriaId, stock: Math.max(0, f.stock), costo: num(f.costo) });
       guardar();
       abrirCatalogo();
       aviso('Pin guardado ✓');
@@ -1848,7 +2477,19 @@
     'mensajes-restaurar': () => { if (confirm('¿Volver a los textos originales?')) { D.mensajes = Object.assign({}, MENSAJES_BASE); guardar(); refrescarHoja(); } },
     'abrir-respaldo': () => abrirRespaldo(),
     'respaldo-excel': () => exportarExcel(),
-    'respaldo-restaurar': () => $('#archivo-respaldo').click(),
+    'respaldo-restaurar': () => { const i = $('#archivo-respaldo'); i.value = ''; i.click(); },
+    'respaldo-volver': () => {
+      const t = localStorage.getItem(CLAVE + '.antes');
+      if (!t) return;
+      let previo;
+      try { previo = normalizar(JSON.parse(t)); } catch (e) { alert('No se pudieron leer esos datos.'); return; }
+      if (!confirm('Volverás a los datos que tenías antes de restaurar (' + previo.pedidos.length + ' pedidos). Se reemplazarán los datos actuales. ¿Continuar?')) return;
+      D = previo;
+      localStorage.removeItem(CLAVE + '.antes');
+      guardar();
+      cerrarHoja();
+      aviso('Datos recuperados ✓');
+    },
     'importar-excel': () => { const i = $('#archivo-importar'); i.value = ''; i.click(); },
     'abrir-instalar': () => abrirInstalar(),
 
@@ -1858,7 +2499,9 @@
     'ver-ruta': (fecha) => abrirRuta(fecha || hoyISO()),
     'ruta-dia': (fecha) => { ui.rutaDia = fecha; abrirRuta(fecha); },
     'ronda-iniciar': () => {
-      const ids = entregasDelDia(ui.rutaDia).map((p) => p.id);
+      const ps = entregasDelDia(ui.rutaDia);
+      const faltan = ps.filter((p) => !mensajeEnviado(p, 'recordatorio')); // si ya se avisó a todos, se repasa la lista completa
+      const ids = (faltan.length ? faltan : ps).map((p) => p.id);
       if (!ids.length) return;
       ui.ronda = { ids, i: 0 };
       abrirRonda();
@@ -1883,7 +2526,7 @@
     'pegar-crear': () => {
       const r = interpretarMensaje(ui.pegado);
       if (!r.nombre && ui.nombreCaptura) r.nombre = ui.nombreCaptura;
-      const conocido = r.telefono ? clientes().find((c) => c.telefono.replace(/D/g, '').endsWith(r.telefono.replace(/D/g, '').slice(-8))) : null;
+      const conocido = r.telefono ? clientes().find((c) => c.telefono.replace(/\D/g, '').endsWith(r.telefono.replace(/\D/g, '').slice(-8))) : null;
       abrirEditor(null, {
         cliente: r.nombre || (conocido ? conocido.nombre : ''),
         telefono: r.telefono || '',
@@ -1900,15 +2543,31 @@
       const entradas = Object.entries(ui.recibir).filter(([, q]) => q > 0);
       if (!entradas.length) { aviso('Indica cuántos pines llegaron'); return; }
       const total = entradas.reduce((s, [, q]) => s + q, 0);
+      ui.recibir = {}; // un doble toque no suma dos veces
       cerrarHoja();
-      conDeshacer(total + ' pines sumados al stock ✓', () => entradas.forEach(([id, q]) => { const pn = pin(id); if (pn) pn.stock = (pn.stock || 0) + q; }));
+      conDeshacer(total + ' pines sumados al stock ✓', () => {
+        entradas.forEach(([id, q]) => {
+          const pn = pin(id);
+          if (pn) pn.stock = (pn.stock || 0) + q;
+          if (enCamino(id)) { D.compra.items[id] -= q; if (D.compra.items[id] <= 0) delete D.compra.items[id]; }
+        });
+        if (D.compra && !Object.keys(D.compra.items).length) D.compra = null;
+      });
     },
     'abrir-clientes': () => abrirClientes(),
     'cliente-ver': (clave) => abrirCliente(clave),
     'cliente-repetir': (clave) => {
       const c = clientes().find((x) => x.clave === clave);
-      const u = c.pedidos[c.pedidos.length - 1];
-      abrirEditor(null, { cliente: c.nombre, telefono: c.telefono, lugarId: c.lugarId, items: Object.assign({}, u.items), precioEspecial: u.precioEspecial });
+      if (!c) return;
+      // El último pedido que no se canceló, solo con los pines que siguen en el catálogo y a los precios de hoy
+      const u = c.pedidos.slice().reverse().find((p) => p.estado !== 'cancelado' && Object.values(p.items).some((q) => q > 0));
+      if (!u) { aviso('No hay un pedido anterior para repetir'); return; }
+      const items = {};
+      Object.entries(u.items).forEach(([id, q]) => { if (pin(id) && !pin(id).archivado && q > 0) items[id] = q; });
+      const faltan = Object.entries(u.items).some(([id, q]) => q > 0 && !items[id]);
+      abrirEditor(null, { cliente: c.nombre, telefono: c.telefono, lugarId: c.lugarId, items });
+      if (faltan) aviso('Algunos pines de ese pedido ya no están en el catálogo');
+      else if (u.precioEspecial !== null && u.precioEspecial !== undefined && u.precioEspecial !== '') aviso('Ese pedido tenía un precio especial: revisa el total');
     },
     'cliente-nuevo': (clave) => {
       const c = clientes().find((x) => x.clave === clave);
@@ -1941,7 +2600,7 @@
     const fn = ACC[el.dataset.accion];
     if (fn) { e.preventDefault(); fn(el.dataset.id, el, e); }
   });
-  document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => irA(b.dataset.tab)));
+  document.querySelectorAll('.tabbar [data-tab]').forEach((b) => b.addEventListener('click', () => irA(b.dataset.tab)));
   // iPhone: bloquear el zoom con dos dedos (Safari ignora a veces user-scalable=no)
   ['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
   // El zoom por doble toque ya queda bloqueado por «touch-action» en styles.css
@@ -1971,14 +2630,18 @@
 
   // Si la app queda abierta de un día para otro, refrescar "hoy" al volver
   let ultimoDia = hoyISO();
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && hoyISO() !== ultimoDia) {
+  function ponerAlDia() {
+    if (document.visibilityState !== 'visible') return;
+    if (hoyISO() !== ultimoDia) {
       ultimoDia = hoyISO();
       ui.diaSel = ultimoDia;
       ui.semana = lunesDe(ultimoDia);
-      if (!hojaActual) render();
     }
-  });
+    const f = document.activeElement;
+    if (!hojaActual && !(f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName))) render();
+  }
+  document.addEventListener('visibilitychange', ponerAlDia);
+  setInterval(() => { if (ui.tab === 'hoy') ponerAlDia(); }, 60000); // las tareas dependen de la hora
 
   // iPhone, app abierta desde su ícono: iOS anuncia una altura demasiado pequeña
   // (le resta la barra de estado), lo que deja un hueco abajo. Usamos la altura real de la pantalla.
@@ -2040,9 +2703,18 @@
   // =====================================================================
   ajustarAltura();
   render();
+  if (datosDanados) alert('No se pudieron leer los datos guardados en este teléfono. Se guardó una copia aparte. Restaura tu última copia de seguridad en Más → Copia de seguridad.');
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const habiaVersion = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!habiaVersion) return; // primera instalación
+      ui.versionNueva = true;
+      if (!hojaActual) render();
+    });
+    navigator.serviceWorker.register('sw.js').then((r) => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); });
+    }).catch(() => {});
   }
-  window.pinUp = { get datos() { return D; }, ui, calcular, precioCategoria, totalPedido };
+  window.pinUp = { get datos() { return D; }, ui, calcular, precioCategoria, totalPedido, saldo, ganancia };
 })();

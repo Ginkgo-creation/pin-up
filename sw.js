@@ -1,6 +1,6 @@
 /* Permite usar la app sin internet.
    Al publicar una nueva versión, cambiar el número de VERSION. */
-const VERSION = 'pinup-v10';
+const VERSION = 'pinup-v11';
 const LECTOR = 'pinup-lector-v1'; // lector de capturas: se guarda aparte y no se borra en cada versión
 const ARCHIVOS = [
   './',
@@ -26,7 +26,8 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Primero la copia guardada (rápido y sin internet); se actualiza en segundo plano.
+// Primero la copia guardada (rápido y sin internet). Los archivos solo cambian al publicar
+// una VERSION nueva, todos a la vez: así nunca se mezclan archivos de dos versiones.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   // Archivos del lector (no cambian): primero la copia guardada
@@ -35,13 +36,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   e.respondWith(
-    caches.open(VERSION).then((cache) =>
-      cache.match(e.request, { ignoreSearch: true }).then((guardado) => {
-        const red = fetch(e.request)
-          .then((resp) => { if (resp.ok) cache.put(e.request, resp.clone()); return resp; })
-          .catch(() => guardado);
-        return guardado || red;
-      })
-    )
+    caches.open(VERSION)
+      .then((cache) => cache.match(e.request, { ignoreSearch: true }))
+      .then((guardado) => guardado || fetch(e.request))
   );
 });
